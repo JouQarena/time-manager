@@ -12,6 +12,19 @@ function formatDuration(seconds) {
   return `${total}s`;
 }
 
+// Why a site is blocked, in words. The protocol's reason codes
+// (DAILY_LIMIT_REACHED, ...) are not shown to anyone.
+const REASON_TEXT = {
+  DAILY_LIMIT_REACHED: "today's limit reached",
+  SESSION_LIMIT_REACHED: "session limit reached",
+  SCHEDULE_BLOCKED: "outside its schedule",
+  MANUAL: "paused in Time Manager",
+};
+
+function reasonText(reason) {
+  return REASON_TEXT[reason] || "blocked";
+}
+
 const STATUS_TEXT = {
   connected: (s) => `Connected to the agent (v${s.agentVersion || "?"}) — port ${s.port}`,
   connecting: () => "Connecting to the agent…",
@@ -50,7 +63,9 @@ function renderCurrent(status) {
     state.className = "muted";
     return;
   }
-  state.textContent = match.blocked ? `Blocked (${match.reason})` : "Counting towards your limit";
+  state.textContent = match.blocked
+    ? `Blocked: ${reasonText(match.reason)}`
+    : "Counting towards your limit";
   state.className = match.blocked ? "state blocked" : "state free";
 }
 
@@ -74,8 +89,7 @@ function renderRules(status) {
     domain.textContent = rule.domain;
     const state = document.createElement("span");
     state.className = "state " + (rule.blocked ? "blocked" : "free");
-    state.textContent = rule.blocked
-      ? (rule.reason === "SCHEDULE_BLOCKED" ? "outside schedule" : "blocked")
+    state.textContent = rule.blocked ? reasonText(rule.reason)
       : `${formatDuration(rule.remainingSeconds)} left`;
     row.append(domain, state);
 

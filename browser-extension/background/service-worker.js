@@ -36,6 +36,7 @@ const STATE_ALARM = "tm-state-refresh";
 /** In-memory session state (rebuilt on every worker start). */
 const state = {
   socket: null,
+  attempt: 0, // increments per connection attempt; stale handlers check it
   status: "disconnected", // disconnected | connecting | connected | error
   lastError: "",
   agentVersion: "",
@@ -60,6 +61,26 @@ function log(...args) {
   console.debug("[time-manager]", ...args);
 }
 
+// Agent ERROR codes are protocol values, not sentences. The popup, the options
+// page and the badge show these instead, so a wrong token never reads as
+// "agent not reachable".
+const AGENT_ERROR_TEXT = {
+  AUTH_FAILED: "The agent rejected the pairing token. Copy the current token " +
+    "from Time Manager (Settings, Browser extension) and paste it here.",
+  BAD_MESSAGE: "The agent could not read a message from this extension. " +
+    "Reconnecting usually fixes it.",
+  RATE_LIMITED: "The agent is throttling this browser; it reconnects on its own.",
+  SERVER_ERROR: "The agent reported an internal error.",
+};
+
+function describeAgentError(message) {
+  const code = String(message.code || "");
+  const detail = String(message.message || "").trim();
+  const known = AGENT_ERROR_TEXT[code];
+  if (known) return known;
+  return detail || "The agent reported an error.";
+}
+
 // ------------------------------------------------------------------ connection
 async function ensureConnected(force = false) {
   const settings = await getSettings();
@@ -80,9 +101,19 @@ async function ensureConnected(force = false) {
                        state.socket.readyState === WebSocket.CONNECTING) && !force) {
     return;
   }
+  // A forced reconnect that arrives while an attempt is already opening is the
+  // same request: collapse it. Save & test used to fire two (the settings
+  // change and an explicit RECONNECT), and the second closed the first.
+  if (force && state.socket && state.socket.readyState === WebSocket.CONNECTING) {
+    return;
+  }
   closeSocket();
-  state.status = "connecting";
-  state.lastError = "";
+  // A retry does not erase a reason the agent itself gave us (a rejected
+  // token): the popup and the options page keep showing it until a connection
+  // succeeds (WELCOME clears it), so a bad token stops looking like a closed
+  // app. A transport failure resets the status in its own handler.
+  if (state.status !== "error") state.status = "connecting";
+  const attempt = ++state.attempt;
   let socket;
   try {
     socket = new WebSocket(socketUrl(settings));
@@ -104,6 +135,7 @@ async function ensureConnected(force = false) {
     // If the agent does not answer HELLO in time, treat it as a failed link.
     state.helloDeadline = setTimeout(() => {
       if (state.status !== "connected") {
+        state.status = "error";
         state.lastError = "Agent did not reply to HELLO (wrong token or wrong port?).";
         socket.close();
       }
@@ -116,17 +148,23 @@ async function ensureConnected(force = false) {
   });
 
   socket.addEventListener("close", (event) => {
+    // A newer attempt owns the state now: this socket is the one it replaced,
+    // and nulling the live socket here is what orphaned it before.
+    if (attempt !== state.attempt) return;
     stopHeartbeat();
     clearTimeout(state.helloDeadline);
     if (state.status === "connected") log("socket closed", event.code, event.reason);
-    state.status = "disconnected";
+    if (state.status !== "error") state.status = "disconnected";
     state.socket = null;
     scheduleReconnect();
   });
 
   socket.addEventListener("error", () => {
-    // "close" always follows; keep this quiet to avoid console spam.
-    state.lastError = state.lastError || "WebSocket error (is the agent running?)";
+    if (attempt !== state.attempt) return;
+    // A transport failure is not an answer from the agent: it replaces any
+    // earlier reason and reads as "not reachable", never as a rejected token.
+    state.status = "disconnected";
+    state.lastError = "WebSocket error (is the agent running?)";
   });
 }
 
@@ -206,7 +244,9 @@ function handleAgentMessage(raw) {
       send(buildPong({ browserId: state.browserId }));
       break;
     case "ERROR":
-      state.lastError = `${message.code}: ${message.message}`;
+      // Keep the reason and the status: the close that follows this must not
+      // turn a rejected token into "not reachable".
+      state.lastError = describeAgentError(message);
       if (message.code === "AUTH_FAILED") {
         state.status = "error";
         closeSocket(); // do not hammer the agent with a bad token

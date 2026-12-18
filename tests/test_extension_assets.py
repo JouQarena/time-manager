@@ -274,3 +274,26 @@ def test_guide_js_uses_only_local_messaging():
         assert banned not in source
     # It reads status and can force a reconnect — nothing else.
     assert 'type: "GET_STATUS"' in source and 'type: "RECONNECT"' in source
+
+
+# ------------------------------------------------------- the service worker
+@pytest.mark.skipif(not node_available(), reason="node not installed")
+def test_service_worker_reports_failures_and_opens_one_connection():
+    """Two field bugs, driven through the real worker under a fake browser.
+
+    * A rejected token used to end as "disconnected": the close that follows an
+      ERROR overwrote the status, so the popup blamed a closed app for a wrong
+      token. The reason must survive, as a sentence rather than a code.
+    * Save & test fired two connects (the settings write plus RECONNECT); the
+      second closed the first, whose close handler then nulled the live socket,
+      so it never heartbeated and the agent dropped it as stale after 15 s.
+      One test path, one connection.
+
+    `tests/js/service_worker_test.mjs` fakes `chrome.*` and `WebSocket` to
+    reproduce the browser's event order; it fails on the code before the fix.
+    """
+    result = subprocess.run(
+        ["node", str(Path(__file__).parent / "js" / "service_worker_test.mjs"), str(EXT)],
+        capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
