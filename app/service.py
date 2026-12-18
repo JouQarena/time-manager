@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
 
 from app import __version__
@@ -116,6 +117,10 @@ class Snapshot:
     profile_dir: str = ""
     degraded: str = ""  # e.g. "foreground detection unavailable (non-Windows)"
     security: dict = field(default_factory=dict)  # Phase 7 anti-bypass status
+    #: Per-rule seconds from stored history, for the tiles and the reports
+    #: screen. Empty = nothing recorded, which is not the same as zero.
+    usage_yesterday: dict[int, int] = field(default_factory=dict)
+    usage_week: dict[int, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         """JSON-safe projection for `--status-json` and the GUI."""
@@ -744,6 +749,17 @@ class AgentService:
                     state=state, remaining_today=remaining_today,
                     remaining_session=remaining_session,
                 ))
+
+            # Stored history, read once per snapshot: yesterday's total and
+            # the rolling seven days ending today (today included, because it
+            # is the same `daily_usage` row the dashboard already shows).
+            try:
+                yesterday = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+                week_start = (date.fromisoformat(day) - timedelta(days=6)).isoformat()
+                snap.usage_yesterday = self.db.usage_by_rule_on(yesterday)
+                snap.usage_week = self.db.usage_by_rule_between(week_start, day)
+            except Exception:  # noqa: BLE001 - history must never break status
+                log.debug("Could not read usage history.", exc_info=True)
 
             if self.pause_ctl is not None:
                 state = self.pause_ctl.state(rules)

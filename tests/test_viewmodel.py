@@ -125,7 +125,9 @@ def test_rule_rows_from_snapshot():
 def test_rule_row_subtitle_carries_the_essentials():
     row = vm.rule_rows(Snapshot(day="d", rules=[status()]))[0]
     subtitle = row.subtitle  # a property: the card binds it directly
-    assert "discord.exe" in subtitle and "Close app" in subtitle
+    # the row is titled by the target; the rule's own name leads the sub-line
+    assert row.title == "discord.exe"
+    assert subtitle.startswith("Discord") and "Close app" in subtitle
     assert "Normal" in subtitle
     assert "Always" not in subtitle  # an always-on schedule is not worth a word
 
@@ -271,3 +273,56 @@ def test_security_notices_partial_findings():
     snap = Snapshot(day="d", security={"extension_silent_rules": ["x.com"]})
     notices = vm.security_notices(snap)
     assert len(notices) == 1 and notices[0][0] == "warn"
+
+
+# --------------------------------------------------------------------- tiles
+def _rule(daily: int | None, rule_id: int = 1) -> Rule:
+    # A rule must have some limit; when there is no daily one, a session limit
+    # carries it (that is the real shape of a "session only" rule).
+    rule = Rule(
+        name="Discord", type=RuleType.APPLICATION, target="discord.exe",
+        executable="discord.exe", daily_limit_seconds=daily,
+        session_limit_seconds=300 if daily is None else None,
+        warning_seconds=(120,), action=Action.CLOSE,
+    )
+    rule.id = rule_id
+    return rule
+
+
+def _tile(statuses, yesterday=None):
+    return vm.stat_tiles(Snapshot(day="2026-09-21", rules=statuses,
+                                  usage_yesterday=yesterday or {}))
+
+
+def test_stat_tiles_read_stored_usage():
+    tiles = _tile([status(rule=_rule(1200, 1), used_seconds=600),
+                   status(rule=_rule(600, 2), used_seconds=300)])
+    assert [tile.key for tile in tiles] == ["stat.today", "stat.limit", "stat.rules"]
+    assert tiles[0].value == "15m"                      # 900 s today
+    assert tiles[1].value == "30m"                      # 1200 + 600 allowed
+    assert tiles[1].sub == "15m left"
+    assert tiles[2].value == "2" and tiles[2].sub == "of 2"
+
+
+def test_delta_is_honest_about_missing_history():
+    """A fresh install has no yesterday: say so, never invent a trend."""
+    one = [status(rule=_rule(1200), used_seconds=600)]
+    assert _tile(one)[0].sub == "nothing recorded yesterday"
+    assert _tile(one, yesterday={1: 300})[0].sub == "5m more than yesterday"
+    less = [status(rule=_rule(1200), used_seconds=300)]
+    assert _tile(less, yesterday={1: 600})[0].sub == "5m less than yesterday"
+    assert _tile(one, yesterday={1: 600})[0].sub == "same as yesterday"
+
+
+def test_a_rule_without_a_daily_limit_says_so():
+    tiles = _tile([status(rule=_rule(None), used_seconds=60)])
+    assert tiles[1].value == "-"
+    assert tiles[1].sub == "no daily limits set"
+
+
+def test_rule_rows_carry_yesterday_and_the_week():
+    snapshot = Snapshot(day="d", rules=[status()],
+                        usage_yesterday={1: 90}, usage_week={1: 400})
+    row = vm.rule_rows(snapshot)[0]
+    assert row.used_yesterday_seconds == 90
+    assert row.used_week_seconds == 400

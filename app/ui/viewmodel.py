@@ -133,6 +133,15 @@ def action_label(rule) -> str:
 
 
 @dataclass(frozen=True)
+class StatTile:
+    """One header tile: a label, a number and a note that qualifies it."""
+
+    key: str      # catalog key for the label
+    value: str
+    sub: str
+
+
+@dataclass(frozen=True)
 class RuleRow:
     rule_id: int
     name: str
@@ -152,10 +161,17 @@ class RuleRow:
     progress: float  # 0..1 (daily)
     is_website: bool
     paused: bool = False
+    #: The row is titled by what is actually limited (the domain or the exe),
+    #: with the rule's own name under it, the way the dashboard mockup reads.
+    title: str = ""
+    #: Stored history. None means "nothing recorded for that day", which is not
+    #: the same as zero, so the delta line can stay honest on a fresh install.
+    used_yesterday_seconds: int | None = None
+    used_week_seconds: int = 0
 
     @property
     def subtitle(self) -> str:
-        bits = [self.type_label, self.target, self.action, self.mode]
+        bits = [self.name, self.type_label, self.action, self.mode]
         if self.schedule != tr("schedule.always"):
             bits.append(self.schedule)
         return " · ".join(bits)
@@ -192,6 +208,8 @@ def rule_rows(snapshot, now: datetime | None = None) -> list[RuleRow]:
     rows: list[RuleRow] = []
     paused = snapshot.paused
     exempt = set(snapshot.pause_exempt_rules)
+    yesterday = getattr(snapshot, "usage_yesterday", None) or {}
+    week = getattr(snapshot, "usage_week", None) or {}
     for status in snapshot.rules:
         rule = status.rule
         paused_rule = paused and rule.name not in exempt
@@ -219,9 +237,63 @@ def rule_rows(snapshot, now: datetime | None = None) -> list[RuleRow]:
             progress=status.used_ratio,
             is_website=rule.type == RuleType.WEBSITE,
             paused=paused_rule,
+            title=rule.target or rule.name,
+            used_yesterday_seconds=yesterday.get(rule.id),
+            used_week_seconds=int(week.get(rule.id or 0, 0)),
         ))
     rows.sort(key=lambda row: (not row.enabled, -row.progress, row.name.lower()))
     return rows
+
+
+# --------------------------------------------------------------------- tiles
+def _delta_text(today: int, yesterday: int | None) -> str:
+    """Yesterday's change, or an honest "nothing recorded" when there is none."""
+    if yesterday is None:
+        return tr("stat.delta_none")
+    if today == yesterday:
+        return tr("stat.delta_same")
+    if today > yesterday:
+        return tr("stat.delta_up", duration=format_duration(today - yesterday))
+    return tr("stat.delta_down", duration=format_duration(yesterday - today))
+
+
+def stat_tiles(snapshot) -> list[StatTile]:
+    """The three header tiles, every number read from stored data.
+
+    No rule has a daily limit: the limit tile says so instead of showing 0.
+    Nothing was recorded yesterday: the delta says so instead of showing a
+    trend the app cannot know.
+    """
+    statuses = list(snapshot.rules)
+    yesterday = getattr(snapshot, "usage_yesterday", None) or {}
+    today = sum(status.used_seconds for status in statuses)
+    yesterday_total = sum(yesterday.values()) if yesterday else None
+    limited = [
+        status.rule.daily_limit_seconds for status in statuses
+        if status.rule.daily_limit_seconds is not None
+    ]
+    active = sum(1 for status in statuses if status.rule.enabled)
+    tiles = [StatTile(
+        key="stat.today",
+        value=format_duration(today),
+        sub=_delta_text(today, yesterday_total),
+    )]
+    if limited:
+        allowed = sum(limited)
+        tiles.append(StatTile(
+            key="stat.limit",
+            value=format_duration(allowed),
+            sub=tr("stat.limit_sub", remaining=format_duration(max(0, allowed - today))),
+        ))
+    else:
+        tiles.append(StatTile(key="stat.limit", value=NO_DURATION,
+                              sub=tr("stat.limit_none")))
+    tiles.append(StatTile(
+        key="stat.rules",
+        value=str(active),
+        sub=tr("stat.rules_sub", total=len(statuses)),
+    ))
+    return tiles
 
 
 # --------------------------------------------------------------------- header

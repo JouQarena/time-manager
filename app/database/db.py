@@ -295,6 +295,28 @@ class Database:
             ).fetchone()
             return int(row["total_seconds"]) if row else 0
 
+    def usage_by_rule_on(self, day: str) -> dict[int, int]:
+        """Seconds recorded per rule on one local day.
+
+        Empty means no history for that day (a fresh install has no yesterday),
+        which the UI must show as "nothing recorded", never as zero usage.
+        """
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT rule_id, total_seconds FROM daily_usage WHERE day=?", (day,)
+            ).fetchall()
+        return {int(row["rule_id"]): int(row["total_seconds"]) for row in rows}
+
+    def usage_by_rule_between(self, first_day: str, last_day: str) -> dict[int, int]:
+        """Seconds per rule across a closed range of local days (inclusive)."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT rule_id, SUM(total_seconds) AS total FROM daily_usage "
+                "WHERE day >= ? AND day <= ? GROUP BY rule_id",
+                (first_day, last_day),
+            ).fetchall()
+        return {int(row["rule_id"]): int(row["total"] or 0) for row in rows}
+
     def rebuild_daily(self, rule_id: int, day: str) -> int:
         """Recompute one aggregate from sessions (self-heal)."""
         with self._lock:
