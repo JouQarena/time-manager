@@ -78,11 +78,20 @@
 | `app/service` | `AgentService`: one owner of lock + DB + monitor + IPC + pause; exposes `snapshot()` and rule CRUD | Render anything (no Qt, no strings) |
 | `app/ui/viewmodel` | Every word/colour role the user reads; `RuleRow` projection | Import Qt |
 | `app/ui/qt` | Dashboard, rule editor, settings, tray, notifications, screenshots | Open sockets or touch SQL (all state comes from `AgentService`) |
+| `app/ui/qt/theme.py` | The dark and light palettes, and the stylesheet built from them (the only place a colour is defined) | Be imported by anything Qt-free; hold a widget reference |
+| `app/ui/qt/appearance.py` | The stored appearance choice (`system`, `light`, `dark`), applied to the QApplication and followed when Windows flips | Own a palette (that is `theme.py`) |
 
 Dependency direction: `ui/qt → ui/viewmodel → service → core → database`.
 `windows/` and `ipc/` are *adapters* called by core services, never the reverse.
 The service is the only object that knows the whole system; the GUI is a
 consumer of `Snapshot` and a producer of validated `Rule` objects.
+
+Theme and language are applied the same way, because they have the same shape:
+the choice lives in `config.json` (`AppSettings.theme`, `AppSettings.language`),
+a small manager applies it to the QApplication before the first widget exists,
+and a signal lets open windows re-label or re-polish themselves in place. No
+widget stores a colour: it names a role and the stylesheet supplies the value,
+which is why one `setStyleSheet` call switches the whole UI.
 
 ## 4. Threading / event-loop model (implemented, Phases 2–5)
 

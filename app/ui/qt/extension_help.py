@@ -30,8 +30,7 @@ from app.i18n import tr
 from app.resources import extension_dir
 from app.service import AgentService
 from app.ui.qt.language import language_manager
-from app.ui.qt.theme import color
-from app.ui.qt.widgets import label
+from app.ui.qt.widgets import label, repolish
 
 
 def _wrap(text: str, object_name: str = "CardSub") -> QLabel:
@@ -89,7 +88,8 @@ class ExtensionHelpDialog(QDialog):
         self.path_note = _wrap(tr("help.path_note"))
         body.addWidget(self.path_note)
         self.path_warning = _wrap(tr("help.path_missing"))
-        self.path_warning.setStyleSheet(f"color: {color('warn')}; font-size: 11.5px;")
+        self.path_warning.setObjectName("Hint")
+        self.path_warning.setProperty("role", "warn")
         self.path_warning.setVisible(not (self.folder / "manifest.json").is_file())
         body.addWidget(self.path_warning)
 
@@ -117,7 +117,8 @@ class ExtensionHelpDialog(QDialog):
         body.addWidget(self.footer)
 
         self.status = _wrap("")
-        self.status.setStyleSheet(f"color: {color('ok')}; font-size: 11.5px;")
+        self.status.setObjectName("Hint")
+        self.status.setProperty("role", "ok")
         body.addWidget(self.status)
         body.addStretch(1)
 
@@ -176,10 +177,9 @@ class ExtensionHelpDialog(QDialog):
         self._say(tr("help.token_copied"))
 
     def _say(self, text: str, *, ok: bool = True) -> None:
-        self.status.setStyleSheet(
-            f"color: {color('ok') if ok else color('warn')}; font-size: 11.5px;"
-        )
         self.status.setText(text)
+        self.status.setProperty("role", "ok" if ok else "warn")
+        repolish(self.status)
 
     def _toggle_token(self, revealed: bool) -> None:
         self.token.setEchoMode(QLineEdit.Normal if revealed else QLineEdit.Password)

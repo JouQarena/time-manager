@@ -53,9 +53,10 @@ def test_create_app_is_singleton_and_styled(qapp):
 
 
 def test_theme_stylesheet_has_no_external_resources():
-    css = theme.STYLESHEET
-    for banned in ("http://", "https://", "url(", "@import"):
-        assert banned not in css, f"the UI must not reach the network ({banned})"
+    for palette in theme.THEMES.values():
+        css = theme.stylesheet(palette)
+        for banned in ("http://", "https://", "url(", "@import"):
+            assert banned not in css, f"the UI must not reach the network ({banned})"
 
 
 # --------------------------------------------------------------- dashboard
@@ -370,7 +371,12 @@ def test_playground_widgets_render(qapp):
     chip = widgets.Chip("Ready", viewmodel.ROLE_OK)
     assert chip.text() == "Ready"
     chip.update_text("Warning", viewmodel.ROLE_WARN)
-    assert theme.color(viewmodel.ROLE_WARN) in chip.styleSheet()
+    # The colour lives in the stylesheet, selected by the role property, so a
+    # theme switch repaints the chip without the widget holding a hex value.
+    assert chip.property("role") == viewmodel.ROLE_WARN
+    assert (f'QLabel#Chip[role="{viewmodel.ROLE_WARN}"]'
+            in theme.stylesheet())
+    assert theme.color(viewmodel.ROLE_WARN) in theme.stylesheet()
     panel = widgets.Panel("Title")
     panel.add_line("first")
     panel.add_line("second")
@@ -892,7 +898,7 @@ def test_labels_never_paint_the_window_colour_over_their_panel(qapp, window, ser
     qapp.processEvents()
     image = window.grab().toImage()
     width, height = image.width(), image.height()
-    bg = theme.PALETTE["bg"]
+    bg = theme.active().bg
     banded = []
     for widget in window.findChildren(QLabel):
         parent = widget.parent()
@@ -925,8 +931,9 @@ def test_labels_never_paint_the_window_colour_over_their_panel(qapp, window, ser
 
 def test_theme_keeps_leaf_widgets_transparent():
     """The rule that fixes it, asserted directly on the stylesheet."""
-    assert "QLabel, QCheckBox, QRadioButton, QStatusBar, QScrollArea" in theme.STYLESHEET
-    assert "background: transparent;" in theme.STYLESHEET
+    css = theme.stylesheet()
+    assert "QLabel, QCheckBox, QRadioButton, QStatusBar, QScrollArea" in css
+    assert "background: transparent;" in css
 
 
 def test_clearing_a_panel_hides_its_old_lines_before_deleting_them(qapp):
@@ -937,3 +944,98 @@ def test_clearing_a_panel_hides_its_old_lines_before_deleting_them(qapp):
     panel.clear()
     assert line.isHidden() is True          # gone from the frame, not just queued
     assert panel.lines() == []
+
+
+# --------------------------------------------------------------- appearance
+def test_appearance_switch_repaints_and_persists(qapp, window, service):
+    """The toggle the app stores: one call repaints and writes config.json."""
+    from app.config.settings import config_path, load_settings
+    from app.ui.qt.appearance import appearance_manager, apply_theme_for
+
+    assert window.theme_button.text() == "System"     # the stored default
+    assert set(window._theme_actions) == {"system", "light", "dark"}
+
+    apply_theme_for(service, "light")
+    assert theme.active().name == "light"
+    assert service.settings.theme == "light"
+    assert load_settings().theme == "light"
+    assert '"theme": "light"' in config_path().read_text(encoding="utf-8")
+    window.refresh()
+    assert window.theme_button.text() == "Light"
+    assert window._theme_actions["light"].isChecked()
+    assert not window._theme_actions["dark"].isChecked()
+
+    apply_theme_for(service, "dark")
+    assert theme.active().name == "dark"
+    assert load_settings().theme == "dark"
+    assert appearance_manager().choice() == "dark"
+
+
+def test_light_and_dark_paint_differently(qapp, window, service):
+    """A palette that is stored but never painted is not a theme."""
+    from app.ui.qt.appearance import apply_theme_for
+
+    def mean_luminance(image):
+        total = 0
+        count = 0
+        for x in range(0, image.width(), 11):
+            for y in range(0, image.height(), 11):
+                color = image.pixelColor(x, y)
+                total += color.red() + color.green() + color.blue()
+                count += 1
+        return total / (count * 3)
+
+    apply_theme_for(service, "dark")
+    window.refresh()
+    qapp.processEvents()
+    dark = mean_luminance(window.grab().toImage())
+
+    apply_theme_for(service, "light")
+    window.refresh()
+    qapp.processEvents()
+    light = mean_luminance(window.grab().toImage())
+
+    apply_theme_for(service, "system")
+    assert light > dark + 60, f"light theme did not paint (dark {dark:.0f}, light {light:.0f})"
+
+
+def test_settings_dialog_offers_the_stored_theme_and_follows_it(qapp, service):
+    from app.ui.qt.appearance import apply_theme_for
+
+    dialog = SettingsDialog(service)
+    try:
+        assert dialog.theme_combo.count() == 3
+        assert [dialog.theme_combo.itemData(i) for i in range(3)] == [
+            "system", "light", "dark"
+        ]
+        index = dialog.theme_combo.findData("light")
+        dialog.theme_combo.setCurrentIndex(index)     # live switch, no Save needed
+        assert theme.active().name == "light"
+        assert service.settings.theme == "light"
+        # a switch made elsewhere (the header menu) moves the combo with it
+        apply_theme_for(service, "dark")
+        assert dialog.theme_combo.currentData() == "dark"
+        assert dialog.theme_combo.itemText(0) == "System"
+    finally:
+        dialog.close()
+
+
+def test_both_themes_render_every_screen(qapp, tmp_path):
+    """Every screen, in both palettes, from the shipping code."""
+    from PySide6.QtGui import QImage
+
+    from app.ui.qt.app import render_screenshots
+
+    for choice in ("light", "dark"):
+        written = render_screenshots(tmp_path / choice, theme_choice=choice)
+        names = {path.name for path in written}
+        assert {"dashboard.png", "rule_editor.png", "settings.png",
+                "extension_help.png", "tour.png", "dashboard-ar.png"} <= names
+        for path in written:
+            image = QImage(str(path))
+            assert not image.isNull(), path
+            assert image.width() > 400 and image.height() > 300, path
+            shades = {image.pixel(x, y)
+                      for x in range(0, image.width(), 41)
+                      for y in range(0, image.height(), 37)}
+            assert len(shades) > 5, f"{path} looks blank"

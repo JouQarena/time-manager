@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.i18n import is_rtl, tr
-from app.ui.qt.theme import PALETTE, color
+from app.ui.qt.theme import color
 
 
 @dataclass(frozen=True)
@@ -92,10 +92,6 @@ class TourOverlay(QWidget):
         # ------------------------------------------------------------- bubble
         self.bubble = QFrame(self)
         self.bubble.setObjectName("TourBubble")
-        self.bubble.setStyleSheet(
-            f"QFrame#TourBubble {{ background: {PALETTE['panel_alt']};"
-            f" border: 1px solid {color('info')}; border-radius: 12px; }}"
-        )
         bubble_layout = QVBoxLayout(self.bubble)
         bubble_layout.setContentsMargins(16, 14, 16, 12)
         bubble_layout.setSpacing(8)

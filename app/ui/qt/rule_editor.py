@@ -39,7 +39,6 @@ from app.core.scheduling.schedule_import import (
 )
 from app.core.types import Action, Mode, RuleType
 from app.i18n import tr
-from app.ui.qt.theme import PALETTE
 
 #: (catalog key, payload token). The combo shows `tr(key)` and stores the
 #: token, so the logic never compares translated text — that comparison was
@@ -149,8 +148,8 @@ class RuleDialog(QDialog):
         form.addRow(tr("re.also_match"), self.extra)
 
         self.hint = QLabel()
+        self.hint.setObjectName("Hint")
         self.hint.setWordWrap(True)
-        self.hint.setStyleSheet(f"color: {PALETTE['text_dim']}; font-size: 11.5px;")
         form.addRow("", self.hint)
         form_column.addWidget(basics)
 
@@ -246,8 +245,9 @@ class RuleDialog(QDialog):
         form_column.addWidget(schedule_box)
 
         self.error = QLabel()
+        self.error.setObjectName("Hint")
+        self.error.setProperty("role", "bad")
         self.error.setWordWrap(True)
-        self.error.setStyleSheet("color: #e05252; font-size: 12px;")
         self.error.setVisible(False)
         form_column.addWidget(self.error)
         form_column.addStretch(1)

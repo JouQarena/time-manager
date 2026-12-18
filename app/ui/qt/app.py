@@ -14,25 +14,29 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app.service import AgentAlreadyRunning, AgentService
+from app.ui.qt.appearance import apply_saved_theme, apply_theme, appearance_manager
 from app.ui.qt.language import apply_saved_language, language_manager
 from app.ui.qt.main_window import MainWindow
 from app.ui.qt.rule_editor import RuleDialog
 from app.ui.qt.extension_help import ExtensionHelpDialog
 from app.ui.qt.settings_dialog import SettingsDialog
-from app.ui.qt.theme import STYLESHEET
 from app.ui.qt.tray import QtNotifier, TrayController
 
 log = logging.getLogger(__name__)
 
 
-def create_app(argv: list[str] | None = None) -> QApplication:
+def create_app(argv: list[str] | None = None,
+               *, theme_choice: str | None = None) -> QApplication:
     app = QApplication.instance()
     if app is None:
         app = QApplication(argv if argv is not None else sys.argv[:1])
     app.setApplicationName("Time Manager")
     app.setApplicationVersion(__import__("app").__version__)
     app.setQuitOnLastWindowClosed(False)  # the tray keeps the agent alive
-    app.setStyleSheet(STYLESHEET)
+    # The palette goes on before the first widget exists, so the very first
+    # paint is already in the right theme (and `system` is resolved against
+    # this display, not a guess made at import time).
+    appearance_manager().apply(theme_choice or "system", notify=False)
     return app
 
 
@@ -56,8 +60,9 @@ def run_gui(db_path: str | None = None, *, notifier_out: list | None = None) -> 
     app = create_app()
     service = AgentService(db_path)
     # Before any widget is built: the first paint must already be in the
-    # user's language and text direction.
+    # user's language, text direction and theme.
     apply_saved_language(service.settings)
+    apply_saved_theme(service.settings)
     notifier = QtNotifier()
     service.set_notifier(notifier)
     notifier.set_enabled(service.settings.notifications_enabled)
@@ -87,11 +92,18 @@ def run_gui(db_path: str | None = None, *, notifier_out: list | None = None) -> 
 
 
 # --------------------------------------------------------------------- capture
-def render_screenshots(out_dir: str | Path, service: AgentService | None = None) -> list[Path]:
-    """Render dashboard/editor/settings/tray offscreen; returns the file paths."""
+def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
+                       *, theme_choice: str | None = None) -> list[Path]:
+    """Render dashboard/editor/settings/tray offscreen; returns the file paths.
+
+    `theme_choice` renders the same screens in `light` or `dark` instead of
+    whatever the process is using (the docs and the theme tests both need
+    both).
+    """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    app = create_app()
+    app = create_app(theme_choice=theme_choice)
+    previous_theme = appearance_manager().choice()
     written: list[Path] = []
 
     owns_service = service is None
@@ -186,4 +198,7 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None)
     window.hide()
     if owns_service:
         service.stop(backup=False)
+    if theme_choice is not None:
+        # Never leave the process (or the test suite) on a switched palette.
+        apply_theme(previous_theme, notify=False)
     return written

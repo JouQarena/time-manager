@@ -15,8 +15,19 @@ from PySide6.QtWidgets import (
 )
 
 from app.i18n import tr
-from app.ui.qt.theme import PALETTE, color
 from app.ui.viewmodel import RuleRow
+
+
+def repolish(widget: QWidget) -> None:
+    """Re-evaluate property selectors after a property change.
+
+    Qt caches the style of a widget: setting `role` or `level` and stopping
+    there leaves the old colours painted until something forces a re-polish.
+    """
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
+    widget.update()
 
 
 def label(text: str = "", object_name: str = "", *, wrap: bool = False) -> QLabel:
@@ -36,11 +47,10 @@ class Chip(QLabel):
         self.set_role(role)
 
     def set_role(self, role: str) -> None:
-        self.setStyleSheet(
-            f"QLabel#Chip {{ background: {PALETTE['panel_alt']};"
-            f" border: 1px solid {color(role)}; color: {color(role)};"
-            f" border-radius: 10px; padding: 3px 10px; font-size: 12px; }}"
-        )
+        # The colours live in the stylesheet (`QLabel#Chip[role="warn"]`), so a
+        # theme switch repaints the chip without touching the widget.
+        self.setProperty("role", role)
+        repolish(self)
 
     def update_text(self, text: str, role: str) -> None:
         self.setText(text)
@@ -120,11 +130,10 @@ class RuleCard(QFrame):
         )
         percent = int(round(row.progress * 100))
         self.progress.setValue(percent)
-        chunk = color("bad" if percent >= 100 else "warn" if percent >= 80 else "info")
-        self.progress.setStyleSheet(
-            f"QProgressBar {{ background: #232842; border: 0; border-radius: 4px; }}"
-            f"QProgressBar::chunk {{ background: {chunk}; border-radius: 4px; }}"
+        self.progress.setProperty(
+            "level", "bad" if percent >= 100 else "warn" if percent >= 80 else "info"
         )
+        repolish(self.progress)
         self._enabled = row.enabled
         self.edit_button.setText(tr("card.edit"))
         self.toggle_button.setText(
@@ -216,13 +225,6 @@ class SecurityBanner(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("SecurityBanner")
-        # One f-string on purpose: a plain "..." literal would keep its `}}`
-        # doubled and the whole stylesheet would fail to parse (Qt then falls
-        # back to the light default background).
-        self.setStyleSheet(
-            f"QFrame#SecurityBanner {{ background: {PALETTE['panel_alt']};"
-            f" border-radius: 8px; }}"
-        )
         self._stack = QVBoxLayout(self)
         self._stack.setContentsMargins(14, 10, 14, 10)
         self._stack.setSpacing(4)
@@ -236,9 +238,10 @@ class SecurityBanner(QFrame):
                 widget.deleteLater()
         for role, text in notices:
             line = QLabel("\u26A0  " + text)
+            line.setObjectName("SecurityLine")
+            line.setProperty("role", role)
             line.setWordWrap(True)
             line.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            line.setStyleSheet(f"color: {color(role)}; font-size: 13px;")
             self._stack.addWidget(line)
         self.setVisible(bool(notices))
 

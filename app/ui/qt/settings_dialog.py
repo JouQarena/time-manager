@@ -23,16 +23,25 @@ from PySide6.QtWidgets import (    QScrollArea,
 from app.config.settings import save_settings
 from app.i18n import current_language, tr
 from app.service import AgentService
+from app.ui.qt.appearance import appearance_manager, apply_theme_for, theme_choices
 from app.ui.qt.language import (apply_language_for, language_choices,
                                 language_manager)
-from app.ui.qt.theme import PALETTE
 
 
 def _hint(text: str) -> QLabel:
     widget = QLabel(text)
+    widget.setObjectName("Hint")
     widget.setWordWrap(True)
-    widget.setStyleSheet(f"color: {PALETTE['text_dim']}; font-size: 11.5px;")
     return widget
+
+
+def _say(widget: QLabel, text: str, role: str = "") -> None:
+    """Set a message and its severity; the stylesheet owns the colour."""
+    widget.setText(text)
+    widget.setProperty("role", role)
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
 
 
 class SettingsDialog(QDialog):
@@ -73,6 +82,24 @@ class SettingsDialog(QDialog):
         self.language_hint = _hint(tr("set.language_hint"))
         language_form.addRow("", self.language_hint)
         self._form_column.addWidget(self.language_box)
+
+        # -------------------------------------------------------- appearance
+        self.appearance_box = QGroupBox()
+        appearance_form = QFormLayout(self.appearance_box)
+        self.theme_combo = QComboBox()
+        for choice in theme_choices():
+            self.theme_combo.addItem(tr(f"set.theme_{choice}"), choice)
+        index = self.theme_combo.findData(appearance_manager().choice())
+        if index >= 0:
+            self.theme_combo.setCurrentIndex(index)
+        # Live switch, like the language combo: the whole app repaints as you
+        # pick, so the choice is visible before it is saved.
+        self.theme_combo.currentIndexChanged.connect(self._theme_chosen)
+        self._theme_label = QLabel()
+        appearance_form.addRow(self._theme_label, self.theme_combo)
+        self.theme_hint = _hint(tr("set.theme_hint"))
+        appearance_form.addRow("", self.theme_hint)
+        self._form_column.addWidget(self.appearance_box)
 
         # ------------------------------------------------------ monitoring
         self.monitor_box = QGroupBox()
@@ -189,6 +216,7 @@ class SettingsDialog(QDialog):
         self._form_column.addWidget(self.protect_box)
 
         self.message = QLabel()
+        self.message.setObjectName("Hint")
         self.message.setWordWrap(True)
         self._form_column.addWidget(self.message)
         self._form_column.addStretch(1)
@@ -203,6 +231,7 @@ class SettingsDialog(QDialog):
         # Re-label when the language changes from anywhere (this dialog, the
         # header globe or the tray menu) while the dialog is open.
         language_manager().changed.connect(self._on_language_changed)
+        appearance_manager().changed.connect(self._on_theme_changed)
         self.retranslate_ui()
 
     # ------------------------------------------------------- language switch
@@ -210,6 +239,20 @@ class SettingsDialog(QDialog):
         code = self.language_combo.currentData()
         if code and code != current_language():
             apply_language_for(self.service, code)
+
+    def _theme_chosen(self) -> None:
+        choice = self.theme_combo.currentData()
+        if choice and choice != appearance_manager().choice():
+            apply_theme_for(self.service, choice)
+
+    def _on_theme_changed(self, _palette: str) -> None:
+        choice = appearance_manager().choice()
+        index = self.theme_combo.findData(choice)
+        if index >= 0 and index != self.theme_combo.currentIndex():
+            self.theme_combo.blockSignals(True)
+            self.theme_combo.setCurrentIndex(index)
+            self.theme_combo.blockSignals(False)
+        self.retranslate_ui()
 
     def _on_language_changed(self, code: str) -> None:
         index = self.language_combo.findData(code)
@@ -224,6 +267,15 @@ class SettingsDialog(QDialog):
         self.language_box.setTitle(tr("set.group_language"))
         self.language_label.setText(tr("set.language"))
         self.language_hint.setText(tr("set.language_hint"))
+
+        self.appearance_box.setTitle(tr("set.group_appearance"))
+        self._theme_label.setText(tr("set.theme"))
+        self.theme_hint.setText(tr("set.theme_hint"))
+        current = self.theme_combo.currentIndex()
+        for index in range(self.theme_combo.count()):
+            choice = self.theme_combo.itemData(index)
+            self.theme_combo.setItemText(index, tr(f"set.theme_{choice}"))
+        self.theme_combo.setCurrentIndex(current)
 
         self.monitor_box.setTitle(tr("set.group_monitoring"))
         self._interval_label.setText(tr("set.check_every"))
@@ -256,7 +308,7 @@ class SettingsDialog(QDialog):
         self.protect_hint.setText(hint)
 
         if not self.message.text():
-            self.message.setStyleSheet(f"color: {PALETTE['text_dim']};")
+            _say(self.message, "")
 
     # ------------------------------------------------------------------ helpers
     def _setting(self, key: str, default=None):
@@ -275,8 +327,7 @@ class SettingsDialog(QDialog):
         from PySide6.QtWidgets import QApplication
 
         QApplication.clipboard().setText(self.service.token)
-        self.message.setText(tr("set.token_copied"))
-        self.message.setStyleSheet(f"color: {PALETTE['text_dim']};")
+        _say(self.message, tr("set.token_copied"))
 
     def _regenerate(self) -> None:
         answer = QMessageBox.question(
@@ -287,21 +338,17 @@ class SettingsDialog(QDialog):
             return
         token = self.service.regenerate_token()
         self.token.setText(token)
-        self.message.setText(tr("set.new_token"))
-        self.message.setStyleSheet("color: #f0b429;")
+        _say(self.message, tr("set.new_token"), "warn")
 
     def _backup(self) -> None:
         try:
             target = self.service.backup()
         except Exception as exc:  # noqa: BLE001 - report, never crash the dialog
-            self.message.setText(tr("set.backup_failed", error=exc))
-            self.message.setStyleSheet("color: #e05252;")
+            _say(self.message, tr("set.backup_failed", error=exc), "bad")
             return
-        self.message.setText(
-            tr("set.backup_written", target=target) if target
-            else tr("set.nothing_to_backup")
-        )
-        self.message.setStyleSheet(f"color: {PALETTE['text_dim']};")
+        _say(self.message,
+             tr("set.backup_written", target=target) if target
+             else tr("set.nothing_to_backup"))
 
     def _save(self) -> None:
         settings = self.service.settings
@@ -337,5 +384,4 @@ class SettingsDialog(QDialog):
                 watchdog_note = tr("set.watchdog_note", action=result.action.lower(),
                                    detail=result.detail)
 
-        self.message.setText(tr("set.saved") + startup_note + watchdog_note)
-        self.message.setStyleSheet(f"color: {PALETTE['text_dim']};")
+        _say(self.message, tr("set.saved") + startup_note + watchdog_note)

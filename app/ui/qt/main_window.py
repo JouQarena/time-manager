@@ -28,6 +28,7 @@ from app.core.scheduling.schedule_import import parse_schedule_document, plan_im
 from app.i18n import tr
 from app.service import AgentService
 from app.ui import viewmodel
+from app.ui.qt.appearance import appearance_manager, apply_theme_for, theme_choices
 from app.ui.qt.icons import app_icon
 from app.ui.qt.language import (apply_language_for, language_choices,
                                 language_manager, language_name)
@@ -124,6 +125,24 @@ class MainWindow(QMainWindow):
         self.import_button.setObjectName("Ghost")
         self.import_button.clicked.connect(self._import_schedule)
         header.addWidget(self.import_button)
+
+        # Appearance, next to the language switch: the three choices the
+        # setting already stores, one click each.
+        self.theme_button = QPushButton()
+        self.theme_button.setObjectName("Ghost")
+        self.theme_menu = QMenu(self)
+        self._theme_group = QActionGroup(self)
+        self._theme_group.setExclusive(True)
+        self._theme_actions: dict[str, QAction] = {}
+        for choice in theme_choices():
+            action = QAction(tr(f"set.theme_{choice}"), self)
+            action.setCheckable(True)
+            action.triggered.connect(lambda _=False, c=choice: self._switch_theme(c))
+            self._theme_group.addAction(action)
+            self.theme_menu.addAction(action)
+            self._theme_actions[choice] = action
+        self.theme_button.setMenu(self.theme_menu)
+        header.addWidget(self.theme_button)
 
         # Language switch, right in the header: the button shows the language
         # you would switch *to*, so one click always does what it says.
@@ -228,6 +247,7 @@ class MainWindow(QMainWindow):
         # Re-label in place when another window switches the language
         # (the tray menu and the settings dialog both can).
         language_manager().changed.connect(self._on_language_changed)
+        appearance_manager().changed.connect(self._on_theme_changed)
 
         self.retranslate_ui()
         self.refresh()
@@ -241,6 +261,14 @@ class MainWindow(QMainWindow):
     def _switch_language(self, code: str) -> None:
         applied = apply_language_for(self.service, code)
         log.info("UI language switched to %s", applied)
+
+    def _switch_theme(self, choice: str) -> None:
+        applied = apply_theme_for(self.service, choice)
+        log.info("UI theme set to %s (%s)", appearance_manager().choice(), applied)
+
+    def _on_theme_changed(self, _palette: str) -> None:
+        self.retranslate_ui()
+        self.refresh()
 
     def _on_language_changed(self, _code: str) -> None:
         self.retranslate_ui()
@@ -278,6 +306,12 @@ class MainWindow(QMainWindow):
         other = "en" if active == "ar" else "ar"
         self.language_button.setText(language_name(other))
         self.language_button.setToolTip(tr("tray.language"))
+
+        for choice, action in self._theme_actions.items():
+            action.setText(tr(f"set.theme_{choice}"))
+            action.setChecked(choice == appearance_manager().choice())
+        self.theme_button.setText(tr(f"set.theme_{appearance_manager().choice()}"))
+        self.theme_button.setToolTip(tr("set.group_appearance"))
 
         if self._empty is not None:
             self._empty.set_texts(tr("mw.empty"), tr("mw.empty_action"))
