@@ -954,23 +954,23 @@ def test_appearance_switch_repaints_and_persists(qapp, window, service):
     from app.config.settings import config_path, load_settings
     from app.ui.qt.appearance import appearance_manager, apply_theme_for
 
-    assert window.theme_button.text() == "System"     # the stored default
-    assert set(window._theme_actions) == {"system", "light", "dark"}
+    assert window.theme_button.text() == "Deep navy"    # the stored default
+    assert set(window._theme_actions) == {"airy", "navy", "fluent"}
 
-    apply_theme_for(service, "light")
-    assert theme.active().name == "light"
-    assert service.settings.theme == "light"
-    assert load_settings().theme == "light"
-    assert '"theme": "light"' in config_path().read_text(encoding="utf-8")
+    apply_theme_for(service, "airy")
+    assert theme.active().name == "airy"
+    assert service.settings.theme == "airy"
+    assert load_settings().theme == "airy"
+    assert '"theme": "airy"' in config_path().read_text(encoding="utf-8")
     window.refresh()
-    assert window.theme_button.text() == "Light"
-    assert window._theme_actions["light"].isChecked()
-    assert not window._theme_actions["dark"].isChecked()
+    assert window.theme_button.text() == "Light and airy"
+    assert window._theme_actions["airy"].isChecked()
+    assert not window._theme_actions["navy"].isChecked()
 
-    apply_theme_for(service, "dark")
-    assert theme.active().name == "dark"
-    assert load_settings().theme == "dark"
-    assert appearance_manager().choice() == "dark"
+    apply_theme_for(service, "fluent")
+    assert theme.active().name == "fluent"
+    assert load_settings().theme == "fluent"
+    assert appearance_manager().choice() == "fluent"
 
 
 def test_light_and_dark_paint_differently(qapp, window, service):
@@ -987,17 +987,17 @@ def test_light_and_dark_paint_differently(qapp, window, service):
                 count += 1
         return total / (count * 3)
 
-    apply_theme_for(service, "dark")
+    apply_theme_for(service, "navy")
     window.refresh()
     qapp.processEvents()
     dark = mean_luminance(window.grab().toImage())
 
-    apply_theme_for(service, "light")
+    apply_theme_for(service, "airy")
     window.refresh()
     qapp.processEvents()
     light = mean_luminance(window.grab().toImage())
 
-    apply_theme_for(service, "system")
+    apply_theme_for(service, theme.DEFAULT_THEME)
     assert light > dark + 60, f"light theme did not paint (dark {dark:.0f}, light {light:.0f})"
 
 
@@ -1008,16 +1008,16 @@ def test_settings_dialog_offers_the_stored_theme_and_follows_it(qapp, service):
     try:
         assert dialog.theme_combo.count() == 3
         assert [dialog.theme_combo.itemData(i) for i in range(3)] == [
-            "system", "light", "dark"
+            "airy", "navy", "fluent"
         ]
-        index = dialog.theme_combo.findData("light")
+        index = dialog.theme_combo.findData("airy")
         dialog.theme_combo.setCurrentIndex(index)     # live switch, no Save needed
-        assert theme.active().name == "light"
-        assert service.settings.theme == "light"
+        assert theme.active().name == "airy"
+        assert service.settings.theme == "airy"
         # a switch made elsewhere (the header menu) moves the combo with it
-        apply_theme_for(service, "dark")
-        assert dialog.theme_combo.currentData() == "dark"
-        assert dialog.theme_combo.itemText(0) == "System"
+        apply_theme_for(service, "fluent")
+        assert dialog.theme_combo.currentData() == "fluent"
+        assert dialog.theme_combo.itemText(0) == "Light and airy"
     finally:
         dialog.close()
 
@@ -1028,7 +1028,7 @@ def test_both_themes_render_every_screen(qapp, tmp_path):
 
     from app.ui.qt.app import render_screenshots
 
-    for choice in ("light", "dark"):
+    for choice in ("airy", "navy", "fluent"):
         written = render_screenshots(tmp_path / choice, theme_choice=choice)
         names = {path.name for path in written}
         assert {"dashboard.png", "rule_editor.png", "settings.png",

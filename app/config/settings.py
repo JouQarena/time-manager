@@ -23,6 +23,22 @@ log = logging.getLogger(__name__)
 APP_NAME = "TimeManager"
 IPC_DEFAULT_PORT = 17846
 
+#: The three shipped themes. The value lives in config.json; the colours live
+#: in app/ui/qt/theme.py, so the config layer stays Qt-free.
+THEME_CHOICES = ("airy", "navy", "fluent")
+DEFAULT_THEME = "navy"
+#: Builds before the three themes stored these; map them once, on read.
+_LEGACY_THEMES = {"light": "airy", "dark": "navy", "system": DEFAULT_THEME}
+
+
+def migrate_theme(choice: object) -> str:
+    """A stored theme, old or new, to one of the three shipped ones."""
+    if isinstance(choice, str) and choice in THEME_CHOICES:
+        return choice
+    if isinstance(choice, str) and choice in _LEGACY_THEMES:
+        return _LEGACY_THEMES[choice]
+    return DEFAULT_THEME
+
 
 def app_dir() -> Path:
     if os.name == "nt":
@@ -61,7 +77,7 @@ class AppSettings:
     website_stale_seconds: int = 15
     strict_relaunch_guard_seconds: int = 300
     default_warning_seconds: list[int] = field(default_factory=lambda: [600, 300, 60])
-    theme: str = "system"  # system|light|dark
+    theme: str = DEFAULT_THEME  # airy|navy|fluent
     language: str = "en"
     launch_at_startup: bool = False
     start_minimized: bool = False
@@ -78,8 +94,10 @@ class AppSettings:
         # ipc_port 0 = "OS, pick a free port", for the demo and the tests,
         # so they never fight a real agent for 17846 (found when the first
         # Windows machine ran pytest while its own agent was running).
-        if self.theme not in ("system", "light", "dark"):
-            raise ValueError("theme must be system|light|dark.")
+        # Migrated rather than validated, for the same reason as `language`: a
+        # config written by an older build holds system|light|dark, and raising
+        # here would throw away every other setting the user chose.
+        self.theme = migrate_theme(self.theme)
         # `language` comes from a hand-editable config file, so it is *normalized*
         # rather than validated: raising here would send load_settings() down its
         # defaults path and silently discard every other setting the user chose.

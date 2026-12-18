@@ -86,7 +86,7 @@ python -m app.main --show-extension-path    # where the extension lives
 | **Anti-bypass** | A killed agent reports the gap at the next start; opt-in Task-Scheduler watchdog revives it within a minute; clock-rollback and extension-silence detection; everything audited and visible (`--security`). |
 | **Safety** | Crash recovery, monotonic timing (clock edits can't distort usage), suspend-aware, protected system processes never touched, single instance per profile. |
 | **Dashboard** | Live usage bars, state chips, security banner, rule editor with process picker and known-game presets, time-boxed pause (1–480 min), light and dark themes. |
-| **Appearance** | Light and dark are both complete themes: every screen, every colour pair, checked for WCAG AA contrast. Switch from the header button or **Settings ▸ Appearance**; the choice is remembered in `config.json`, and *System* follows the Windows light or dark setting. |
+| **Appearance** | Three complete themes, all checked for WCAG AA contrast on every screen: **Light and airy** (white, hairline borders, 12 px radii), **Deep navy** (dark, 10 px radii) and **Windows Fluent** (light, crisp 1 px borders, 4 px radii). Switch from the header button or **Settings ▸ Appearance**; the choice is remembered in `config.json`, and a theme picked in an older build migrates to the nearest of the three. |
 | **Guided tour** | A built-in walkthrough (Guide button / tray menu) that dims the dashboard, spotlights one control at a time and points at it with an arrow. Runs once on a fresh install, never again unless asked. |
 | **Extension guide** | The extension ships its own in-browser guide (opens on first install, linked from its options and popup), alongside `docs/INSTALL-EXTENSION.md` and `docs/EXTENSION.md`. |
 | **Languages** | English (default) and **العربية**، switch from the header globe, the tray menu or Settings ▸ Language. Applies instantly (no restart), remembers the choice, and flips the whole UI right-to-left. |
@@ -172,7 +172,7 @@ might be live.
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Build, install, update, uninstall, troubleshooting |
 | [docs/SECURITY-PRIVACY.md](docs/SECURITY-PRIVACY.md) | What is stored, what leaves the machine (nothing), security boundaries, how to verify |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System overview, module responsibilities, data flows, security boundaries |
-| [DESIGN.md](DESIGN.md) | The palette and the reason for it, both themes with their measured contrast, and the rules a later UI change must keep |
+| [DESIGN.md](DESIGN.md) | The three themes and the reason for them, their tokens, the measured contrast, and the rules a later UI change must keep |
 | [docs/DEVELOPING.md](docs/DEVELOPING.md) | Dev setup, test strategy, recipes (add a detector / rule field), release checklist |
 | [docs/DATABASE.md](docs/DATABASE.md) | Every table, the write discipline, schema versions |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Browser ↔ agent WebSocket protocol (message shapes, validation) |

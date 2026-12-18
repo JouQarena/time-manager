@@ -1,27 +1,38 @@
-"""The two shipped palettes (dark, light) and the stylesheet built from them.
+"""The three shipped themes, as tokens, and the stylesheet built from them.
 
-Every colour the Qt UI paints is defined here, once. Widgets never hardcode a
-hex value: they carry an object name, or a `role` property that the stylesheet
-matches (`QLabel#Chip[role="bad"]`), so switching the theme is a single
-`setStyleSheet` on the QApplication and no widget is left on the old colours.
+Every colour, radius and border width the Qt UI paints is defined here, once.
+Components never hold a value: a widget carries an object name or a `role` /
+`level` property, and the stylesheet matches it, so swapping a palette is a
+change to this file and nothing else.
 
-`tests/test_theme_contrast.py` holds both palettes to WCAG AA: 4.5:1 for every
-text/background pair the UI actually paints, 3:1 for the non-text parts of a
-control (chip borders, the progress bar against its track).
+The three directions are the owner's:
+
+* ``airy``   light and airy: white page, soft grey surfaces, hairline borders,
+            12 px radii, no shadows.
+* ``navy``   deep navy: dark blue page, slightly lifted surfaces, 10 px radii.
+* ``fluent`` Windows Fluent light: #F3F3F3 page, white surfaces, crisp 1 px
+            borders, 4 px radii.
+
+`tests/test_theme_contrast.py` holds all three to WCAG AA: 4.5:1 for every
+text/background pair the UI paints, 3:1 for the non-text parts of a control.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.config.settings import DEFAULT_THEME, THEME_CHOICES, migrate_theme
+
 __all__ = [
-    "Palette",
+    "Tokens",
     "THEMES",
     "THEME_CHOICES",
+    "DEFAULT_THEME",
     "TRAY_ICON_COLORS",
     "active",
     "active_name",
     "color",
+    "migrate_choice",
     "resolve",
     "set_active",
     "stylesheet",
@@ -29,19 +40,20 @@ __all__ = [
 
 
 @dataclass(frozen=True)
-class Palette:
+class Tokens:
     """One theme. Field names are the roles the stylesheet asks for."""
 
     name: str
     dark: bool
-    bg: str            # window background
-    panel: str         # cards and panels
-    panel_alt: str     # chips, the security banner, the tour bubble
+    bg: str            # page background
+    surface: str       # cards and panels
+    surface_alt: str   # chips, the security banner, the tour bubble
     line: str          # borders and separators
     text: str          # body text
     text_dim: str      # subtitles, hints, secondary text
     accent: str        # primary buttons, focus ring, progress
     accent_hover: str
+    accent_text: str   # the label on an accent-filled button
     input_bg: str      # text fields, spin boxes, combo popups
     track: str         # progress bar groove
     scrollbar: str
@@ -50,102 +62,144 @@ class Palette:
     banner_text: str
     danger: str        # destructive buttons
     danger_hover: str
+    danger_text: str
     ok: str
     warn: str
     bad: str
     info: str
     muted: str
+    control_radius: int
+    card_radius: int
+    border_width: int
 
     def role(self, name: str) -> str:
         """Status colour for a viewmodel role (`ok`, `warn`, `bad`, ...)."""
         return getattr(self, name, self.text_dim)
 
 
-#: The palettes. Both keep the same semantic hues: green means fine, amber
-#: means a warning, red means a limit, indigo is the product accent. Only the
-#: lightness changes, which is what makes the status colours readable on a
-#: light background as well as a dark one.
-THEMES: dict[str, Palette] = {
-    "dark": Palette(
-        name="dark",
-        dark=True,
-        bg="#12141f",
-        panel="#191d2e",
-        panel_alt="#1e2337",
-        line="#2a3050",
-        text="#eef1fb",
-        text_dim="#98a0bd",
-        accent="#4f5fe0",
-        accent_hover="#5666e4",
-        input_bg="#101322",
-        track="#232842",
-        scrollbar="#2f3760",
-        banner_bg="#3a2f14",
-        banner_line="#6b5a1e",
-        banner_text="#f6d98a",
-        danger="#b23b3b",
-        danger_hover="#c74a4a",
-        ok="#43c59e",
-        warn="#f0b429",
-        bad="#e56a6a",
-        info="#7b87ee",
-        muted="#98a0bd",
-    ),
-    "light": Palette(
-        name="light",
+#: The themes, in the order the picker offers them. Both light themes keep the
+#: same semantic hues as the dark one (green fine, amber warning, red limit,
+#: blue accent); only the lightness changes, which is what keeps a chip readable
+#: on every background.
+THEMES: dict[str, Tokens] = {
+    "airy": Tokens(
+        name="airy",
         dark=False,
-        bg="#f5f6fa",
-        panel="#ffffff",
-        panel_alt="#e9ecf5",
-        line="#cfd6e6",
-        text="#14161f",
-        text_dim="#565e78",
-        accent="#3f4fc4",
-        accent_hover="#3341a8",
-        input_bg="#ffffff",
-        track="#dfe4f0",
-        scrollbar="#c3cadd",
-        banner_bg="#fdf1d0",
-        banner_line="#e3c98a",
-        banner_text="#6b4b00",
-        danger="#b3352f",
-        danger_hover="#9c2b26",
-        ok="#26745a",
-        warn="#875800",
-        bad="#be2b2b",
-        info="#3d4dc3",
-        muted="#596179",
+        bg="#FFFFFF",
+        surface="#F6F7FB",
+        surface_alt="#ECEFF6",
+        line="#E2E5EE",
+        text="#161A22",
+        text_dim="#5B6478",
+        accent="#2A63F2",   # the owner's #2F6BFF, nudged to clear 4.5:1
+        accent_hover="#2457D8",
+        accent_text="#FFFFFF",
+        input_bg="#FFFFFF",
+        track="#E4E8F1",
+        scrollbar="#C9D0DE",
+        banner_bg="#FFF7E6",
+        banner_line="#F0D9A8",
+        banner_text="#6B4B00",
+        danger="#B3261E",
+        danger_hover="#9C2019",
+        danger_text="#FFFFFF",
+        ok="#287A4C",
+        warn="#9B5C00",
+        bad="#C42828",
+        info="#3E50B3",
+        muted="#5B6478",
+        control_radius=12,
+        card_radius=12,
+        border_width=1,
+    ),
+    "navy": Tokens(
+        name="navy",
+        dark=True,
+        bg="#0E1220",
+        surface="#171C2C",
+        surface_alt="#1F2536",
+        line="#2A3247",
+        text="#EDF0F7",
+        text_dim="#98A2B8",
+        accent="#5B8CFF",
+        accent_hover="#4E7EF0",
+        accent_text="#0E1220",
+        input_bg="#10152A",
+        track="#232A3D",
+        scrollbar="#2F3A52",
+        banner_bg="#2A2410",
+        banner_line="#5A4A1E",
+        banner_text="#F5D98A",
+        danger="#C0303A",
+        danger_hover="#A82830",
+        danger_text="#FFFFFF",
+        ok="#349E63",
+        warn="#CC7900",
+        bad="#E06565",
+        info="#7A87D1",
+        muted="#98A2B8",
+        control_radius=10,
+        card_radius=10,
+        border_width=1,
+    ),
+    "fluent": Tokens(
+        name="fluent",
+        dark=False,
+        bg="#F3F3F3",
+        surface="#FFFFFF",
+        surface_alt="#F3F3F3",
+        line="#D6D6D6",
+        text="#1A1A1A",
+        text_dim="#5D5D5D",
+        accent="#0067C0",
+        accent_hover="#005BA6",
+        accent_text="#FFFFFF",
+        input_bg="#FFFFFF",
+        track="#E5E5E5",
+        scrollbar="#C4C4C4",
+        banner_bg="#FFF4CE",
+        banner_line="#E8D9A6",
+        banner_text="#5C4A00",
+        danger="#C42B1C",
+        danger_hover="#A82417",
+        danger_text="#FFFFFF",
+        ok="#2A7E4F",
+        warn="#A05F00",
+        bad="#C42828",
+        info="#3E50B3",
+        muted="#5D5D5D",
+        control_radius=4,
+        card_radius=4,
+        border_width=1,
     ),
 }
 
-#: What `AppSettings.theme` may hold, in the order the UI offers it.
-THEME_CHOICES = ("system", "light", "dark")
-
-#: Drawn tray/app icons. Kept outside the palettes: an icon sits on the OS
-#: tray, not on an app background, so one readable set serves both themes.
+#: Drawn tray/app icons. Kept outside the palettes: an icon sits on the OS tray,
+#: not on an app background, so one readable set serves every theme.
 TRAY_ICON_COLORS = {
-    "ok": "#4f5fe0",
-    "warn": "#f0b429",
-    "bad": "#c0392b",
-    "muted": "#5b6180",
+    "ok": "#2A63F2",
+    "warn": "#CC7900",
+    "bad": "#C0303A",
+    "muted": "#5B6478",
 }
 
-_active: str = "dark"
+_active: str = DEFAULT_THEME
+
+
+def migrate_choice(choice: str | None) -> str:
+    """A stored setting, old or new, to one of the three shipped themes."""
+    return migrate_theme(choice)
 
 
 def resolve(choice: str | None) -> str:
-    """A stored setting (`system` included) mapped to a concrete palette.
-
-    `system` resolves to dark here; the Qt layer asks the OS for the real
-    answer and calls `set_active` with the result, so this stays Qt-free.
-    """
-    return "light" if choice == "light" else "dark"
+    """Kept for the Qt layer: a stored setting to a concrete theme name."""
+    return migrate_choice(choice)
 
 
 def set_active(name: str | None) -> str:
-    """Make a palette active; returns the name actually applied."""
+    """Make a theme active; returns the name actually applied."""
     global _active
-    _active = resolve(name)
+    _active = migrate_choice(name)
     return _active
 
 
@@ -153,143 +207,148 @@ def active_name() -> str:
     return _active
 
 
-def active() -> Palette:
+def active() -> Tokens:
     return THEMES[_active]
 
 
 def color(role: str) -> str:
-    """Status colour for a viewmodel role, in the active palette."""
+    """Status colour for a viewmodel role, in the active theme."""
     return active().role(role)
 
 
-def stylesheet(palette: Palette | None = None) -> str:
-    """The whole application stylesheet for `palette` (default: active)."""
-    p = palette or active()
+def stylesheet(tokens: Tokens | None = None) -> str:
+    """The whole application stylesheet for `tokens` (default: active)."""
+    t = tokens or active()
+    control = t.control_radius
+    card = t.card_radius
+    border = t.border_width
     role_rules = "\n".join(
-        f'QLabel#Chip[role="{name}"] {{ color: {p.role(name)};'
-        f" border: 1px solid {p.role(name)}; }}"
+        f'QLabel#Chip[role="{name}"] {{ color: {t.role(name)};'
+        f" border: {border}px solid {t.role(name)}; }}"
         for name in ("ok", "warn", "bad", "info", "muted")
     )
     line_rules = "\n".join(
         f'QLabel#Hint[role="{name}"], QLabel#SecurityLine[role="{name}"]'
-        f" {{ color: {p.role(name)}; }}"
+        f" {{ color: {t.role(name)}; }}"
         for name in ("ok", "warn", "bad", "info", "muted")
     )
     chunk_rules = "\n".join(
-        f'QProgressBar[level="{name}"]::chunk {{ background: {p.role(name)};'
-        f" border-radius: 4px; }}"
+        f'QProgressBar[level="{name}"]::chunk {{ background: {t.role(name)};'
+        f" border-radius: {max(1, control // 4)}px; }}"
         for name in ("ok", "warn", "bad", "info")
     )
     return f"""
 QWidget {{
-    background: {p.bg};
-    color: {p.text};
+    background: {t.bg};
+    color: {t.text};
     font-family: "Segoe UI", system-ui, sans-serif;
     font-size: 13px;
 }}
-QMainWindow, QDialog {{ background: {p.bg}; }}
+QMainWindow, QDialog {{ background: {t.bg}; }}
 /* Leaf widgets must stay transparent. The blanket `QWidget` rule above also
    matches QLabel, and in a squeezed layout (a narrow window, or a card whose
    text no longer fits) Qt then paints the *window* colour behind every label
    instead of letting the card's own colour show through: the text ends up on
-   a {p.bg} band. Nothing that only draws text or is a scroll container
+   a {t.bg} band. Nothing that only draws text or is a scroll container
    should ever fill its rect. */
 QLabel, QCheckBox, QRadioButton, QStatusBar, QScrollArea {{
     background: transparent;
 }}
 
 
-QLabel#Subtitle {{ color: {p.text_dim}; font-size: 12px; }}
+QLabel#Subtitle {{ color: {t.text_dim}; font-size: 12px; }}
 QLabel#SectionTitle {{
-    color: {p.text_dim}; font-size: 11px; font-weight: 600;
+    color: {t.text_dim}; font-size: 11px; font-weight: 600;
     letter-spacing: 1px; text-transform: uppercase;
 }}
 QLabel#Mono {{ font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 12px; }}
-QLabel#Hint {{ color: {p.text_dim}; font-size: 11.5px; }}
+QLabel#Hint {{ color: {t.text_dim}; font-size: 11.5px; }}
 QLabel#Chip {{
-    background: {p.panel_alt}; border: 1px solid {p.line};
-    border-radius: 10px; padding: 3px 10px; font-size: 12px;
+    background: {t.surface_alt}; border: {border}px solid {t.line};
+    border-radius: {max(4, control // 2)}px; padding: 3px 10px; font-size: 12px;
 }}
 {role_rules}
 QLabel#Banner {{
-    background: {p.banner_bg}; border: 1px solid {p.banner_line}; border-radius: 10px;
-    padding: 8px 12px; color: {p.banner_text};
+    background: {t.banner_bg}; border: {border}px solid {t.banner_line};
+    border-radius: {card}px; padding: 8px 12px; color: {t.banner_text};
 }}
 QLabel#CardTitle {{ font-size: 15px; font-weight: 600; }}
-QLabel#CardSub {{ color: {p.text_dim}; font-size: 11.5px; }}
+QLabel#CardSub {{ color: {t.text_dim}; font-size: 11.5px; }}
 QLabel#CardUsed {{ font-size: 15px; font-weight: 600; }}
 QLabel#SecurityLine {{ font-size: 13px; }}
 
 {line_rules}
-QFrame#SecurityBanner {{ background: {p.panel_alt}; border-radius: 8px; }}
+QFrame#SecurityBanner {{ background: {t.surface_alt}; border-radius: {control}px; }}
 QFrame#TourBubble {{
-    background: {p.panel_alt}; border: 1px solid {p.info}; border-radius: 12px;
+    background: {t.surface_alt}; border: {border}px solid {t.info};
+    border-radius: {card}px;
 }}
 
 QFrame#Card {{
-    background: {p.panel}; border: 1px solid {p.line};
-    border-radius: 12px;
+    background: {t.surface}; border: {border}px solid {t.line};
+    border-radius: {card}px;
 }}
 QFrame#Panel {{
-    background: {p.panel}; border: 1px solid {p.line};
-    border-radius: 12px;
+    background: {t.surface}; border: {border}px solid {t.line};
+    border-radius: {card}px;
 }}
-QFrame#Separator {{ background: {p.line}; max-height: 1px; border: 0; }}
+QFrame#Separator {{ background: {t.line}; max-height: {border}px; border: 0; }}
 
 QProgressBar {{
-    background: {p.track}; border: 0; border-radius: 4px; height: 8px; text-align: center;
+    background: {t.track}; border: 0; border-radius: {max(1, control // 4)}px;
+    height: 8px; text-align: center;
 }}
-QProgressBar::chunk {{ background: {p.info}; border-radius: 4px; }}
+QProgressBar::chunk {{ background: {t.info}; border-radius: {max(1, control // 4)}px; }}
 {chunk_rules}
 
 QPushButton {{
-    background: {p.accent}; color: #ffffff; border: 0; border-radius: 8px;
-    padding: 7px 14px; font-size: 12.5px;
+    background: {t.accent}; color: {t.accent_text}; border: 0;
+    border-radius: {control}px; padding: 7px 14px; font-size: 12.5px;
 }}
-QPushButton:hover {{ background: {p.accent_hover}; }}
-QPushButton:disabled {{ background: {p.track}; color: {p.text_dim}; }}
+QPushButton:hover {{ background: {t.accent_hover}; }}
+QPushButton:disabled {{ background: {t.track}; color: {t.text_dim}; }}
 QPushButton#Ghost {{
-    background: transparent; border: 1px solid {p.line}; color: {p.text};
+    background: transparent; border: {border}px solid {t.line}; color: {t.text};
 }}
-QPushButton#Ghost:hover {{ background: {p.panel_alt}; }}
-QPushButton#Danger {{ background: {p.danger}; }}
-QPushButton#Danger:hover {{ background: {p.danger_hover}; }}
+QPushButton#Ghost:hover {{ background: {t.surface_alt}; }}
+QPushButton#Danger {{ background: {t.danger}; color: {t.danger_text}; }}
+QPushButton#Danger:hover {{ background: {t.danger_hover}; }}
 
 QLineEdit, QSpinBox, QComboBox, QPlainTextEdit, QTimeEdit {{
-    background: {p.input_bg}; border: 1px solid {p.line}; border-radius: 8px;
-    padding: 6px 8px; selection-background-color: {p.accent};
-    selection-color: #ffffff;
+    background: {t.input_bg}; border: {border}px solid {t.line};
+    border-radius: {control}px; padding: 6px 8px;
+    selection-background-color: {t.accent}; selection-color: {t.accent_text};
 }}
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus,
-QTimeEdit:focus {{ border: 1px solid {p.accent}; }}
+QTimeEdit:focus {{ border: {border}px solid {t.accent}; }}
 QComboBox QAbstractItemView {{
-    background: {p.input_bg}; border: 1px solid {p.line};
-    selection-background-color: {p.accent};
-    selection-color: #ffffff;
+    background: {t.input_bg}; border: {border}px solid {t.line};
+    selection-background-color: {t.accent};
+    selection-color: {t.accent_text};
 }}
 QCheckBox, QRadioButton {{ spacing: 7px; }}
 QCheckBox::indicator, QRadioButton::indicator {{ width: 15px; height: 15px; }}
 QGroupBox {{
-    border: 1px solid {p.line}; border-radius: 10px; margin-top: 14px;
+    border: {border}px solid {t.line}; border-radius: {card}px; margin-top: 14px;
     padding: 12px 10px 10px;
 }}
 QGroupBox::title {{
     subcontrol-origin: margin; left: 10px; padding: 0 4px;
-    color: {p.text_dim}; font-size: 11.5px;
+    color: {t.text_dim}; font-size: 11.5px;
 }}
 QScrollArea {{ border: 0; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: {p.scrollbar}; border-radius: 5px; min-height: 30px; }}
+QScrollBar::handle:vertical {{ background: {t.scrollbar}; border-radius: 5px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 QMenu {{
-    background: {p.panel}; border: 1px solid {p.line}; padding: 6px;
+    background: {t.surface}; border: {border}px solid {t.line}; padding: 6px;
 }}
-QMenu::item {{ padding: 6px 18px; border-radius: 6px; }}
-QMenu::item:selected {{ background: {p.accent}; color: #ffffff; }}
-QMenu::separator {{ height: 1px; background: {p.line}; margin: 5px 8px; }}
-QStatusBar {{ color: {p.text_dim}; }}
+QMenu::item {{ padding: 6px 18px; border-radius: {max(2, control // 2)}px; }}
+QMenu::item:selected {{ background: {t.accent}; color: {t.accent_text}; }}
+QMenu::separator {{ height: 1px; background: {t.line}; margin: 5px 8px; }}
+QStatusBar {{ color: {t.text_dim}; }}
 QToolTip {{
-    background: {p.panel_alt}; color: {p.text};
-    border: 1px solid {p.line}; padding: 5px;
+    background: {t.surface_alt}; color: {t.text};
+    border: {border}px solid {t.line}; padding: 5px;
 }}
 """

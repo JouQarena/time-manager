@@ -339,11 +339,11 @@ EN: dict[str, str] = {
                          "Arabic switches the whole app to right-to-left.",
     "set.group_appearance": "Appearance",
     "set.theme": "Theme",
-    "set.theme_system": "System",
-    "set.theme_light": "Light",
-    "set.theme_dark": "Dark",
-    "set.theme_hint": "Applies immediately to every window. System follows the "
-                       "Windows light or dark setting, including when it changes.",
+    "set.theme_airy": "Light and airy",
+    "set.theme_navy": "Deep navy",
+    "set.theme_fluent": "Windows Fluent (light)",
+    "set.theme_hint": "Three complete themes, applied to every window at once. "
+                      "Each one is checked for readable contrast on every screen.",
     "set.group_monitoring": "Monitoring",
     "set.check_every": "Check every",
     "set.foreground_only": "Count an app only while it is in the foreground",
@@ -721,11 +721,11 @@ AR: dict[str, str] = {
                          "اليسار.",
     "set.group_appearance": "المظهر",
     "set.theme": "المظهر",
-    "set.theme_system": "النظام",
-    "set.theme_light": "فاتح",
-    "set.theme_dark": "داكن",
-    "set.theme_hint": "يُطبَّق فورًا على كل النوافذ. اختيار «النظام» يتبع إعداد ويندوز "
-                       "للمظهر الفاتح أو الداكن، حتى إذا تغيّر أثناء التشغيل.",
+    "set.theme_airy": "فاتح وخفيف",
+    "set.theme_navy": "كحلي داكن",
+    "set.theme_fluent": "ويندوز فلوينت (فاتح)",
+    "set.theme_hint": "ثلاثة مظاهر كاملة، تُطبَّق على كل النوافذ دفعة واحدة. وكل مظهر "
+                      "مفحوص لتباين مقروء في كل الشاشات.",
     "set.group_monitoring": "المراقبة",
     "set.check_every": "الفحص كل",
     "set.foreground_only": "احتسب التطبيق فقط أثناء وجوده في المقدمة",

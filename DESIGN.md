@@ -13,62 +13,68 @@ WCAG AA contrast, every control does something).
 
 ## Palette
 
-**Why this palette: one indigo accent marks the single thing to press on each
-screen, and the four status colours keep their everyday meanings (green is fine,
-amber warns, red is a limit) so a chip can be read without reading it.**
+**Why this palette: one accent marks the single thing to press on each screen,
+and the four status colours keep their everyday meanings (green is fine, amber
+warns, red is a limit), so a chip can be read without reading it.**
 
-Two palettes ship, and both are complete:
+Three themes ship, all complete, all selectable from Settings, Appearance or
+the header button. They are the owner's three directions:
 
-| Role | Dark | Light |
-| --- | --- | --- |
-| window | `#12141f` | `#f5f6fa` |
-| card / panel | `#191d2e` | `#ffffff` |
-| chip, security banner, tour bubble | `#1e2337` | `#e9ecf5` |
-| border and separator | `#2a3050` | `#cfd6e6` |
-| body text | `#eef1fb` | `#14161f` |
-| secondary text | `#98a0bd` | `#565e78` |
-| accent (buttons, focus ring) | `#4f5fe0` | `#3f4fc4` |
-| ok | `#43c59e` | `#26745a` |
-| warn | `#f0b429` | `#875800` |
-| bad | `#e56a6a` | `#be2b2b` |
-| info | `#7b87ee` | `#3d4dc3` |
-| muted | `#98a0bd` | `#596179` |
-| pause banner | `#3a2f14` on `#f6d98a` | `#fdf1d0` on `#6b4b00` |
+| | Light and airy | Deep navy | Windows Fluent (light) |
+| --- | --- | --- | --- |
+| page | `#FFFFFF` | `#0E1220` | `#F3F3F3` |
+| surface (card) | `#F6F7FB` | `#171C2C` | `#FFFFFF` |
+| chip / banner surface | `#ECEFF6` | `#1F2536` | `#F3F3F3` |
+| border | `#E2E5EE` | `#2A3247` | `#D6D6D6` |
+| text | `#161A22` | `#EDF0F7` | `#1A1A1A` |
+| secondary text | `#5B6478` | `#98A2B8` | `#5D5D5D` |
+| accent | `#2A63F2` | `#5B8CFF` | `#0067C0` |
+| label on accent | `#FFFFFF` | `#0E1220` | `#FFFFFF` |
+| radii (control / card) | 12 / 12 px | 10 / 10 px | 4 / 4 px |
 
-The hues do not change between themes, only their lightness, so a red chip means
-the same thing in both and the app does not become a different product at dusk.
+Two deviations from the given tokens, both forced by contrast and both recorded
+here rather than hidden in code:
 
-Both themes are for the same person in two rooms: light for daylight next to a
-textbook, dark for the evening, and `System` follows Windows so the app stops
-being the brightest window on the desktop.
+- The airy accent is `#2A63F2`, not `#2F6BFF`: white text on `#2F6BFF` measures
+  4.499:1, under the 4.5:1 floor, and the nudge keeps the hue.
+- The navy accent takes dark text (`#0E1220`) instead of white: white on
+  `#5B8CFF` is 3.16:1, dark is 5.90:1.
+
+Status colours are set per theme so they clear 4.5:1 on the chip surface of
+that theme: ok `#287A4C` / `#349E63` / `#2A7E4F`, warn `#9B5C00` / `#CC7900` /
+`#A05F00`, bad `#C42828` / `#E06565` / `#C42828`, info `#3E50B3` / `#7A87D1` /
+`#3E50B3` for airy / navy / fluent.
+
+Every colour and radius lives in `app/ui/qt/theme.py` as one `Tokens` record per
+theme. Components hold no value: they name a role, so replacing a palette is a
+change to that file and nothing else.
 
 ## Contrast, measured
 
-`tests/test_theme_contrast.py` measures every pair the UI paints, in both
-palettes: 4.5:1 for text, 3:1 for the non-text parts of a control.
+`tests/test_theme_contrast.py` measures every pair the UI paints, in all three
+themes: 4.5:1 for text, 3:1 for the non-text parts of a control.
 
-| Pair | Dark | Light |
-| --- | --- | --- |
-| body text on a card | 14.81:1 | 18.04:1 |
-| secondary text on a chip | 6.00:1 | 5.44:1 |
-| bad on a chip | 4.89:1 | 4.98:1 |
-| info on a chip | 4.84:1 | 5.83:1 |
-| warn on a chip | 8.34:1 | 5.19:1 |
-| ok on a chip | 7.19:1 | 4.77:1 |
-| pause banner text | 9.53:1 | 7.09:1 |
-| button label on the accent | 5.19:1 | 6.72:1 |
-| bad progress bar on its track | 4.54:1 | 4.62:1 |
+| Pair | Airy | Navy | Fluent |
+| --- | --- | --- | --- |
+| body text on a card | 16.28:1 | 14.86:1 | 17.40:1 |
+| secondary text on a chip | 5.16:1 | 5.96:1 | 5.93:1 |
+| bad on a chip | 4.96:1 | 4.52:1 | 5.14:1 |
+| info on a chip | 6.07:1 | 4.52:1 | 6.30:1 |
+| ok on a chip | 4.59:1 | 4.52:1 | 4.51:1 |
+| warn on a chip | 4.65:1 | 4.58:1 | 4.58:1 |
+| pause banner text | 7.49:1 | 11.17:1 | 7.84:1 |
+| label on the accent | 5.04:1 | 5.90:1 | 5.67:1 |
 
-The dark chip used to fail: red measured 4.07:1 and indigo 3.45:1 against the
-chip background (the audit quoted the indigo as 3.5). Both values moved, the
-hues did not.
+The dark chip this replaced measured 4.07:1 (red) and 3.45:1 (indigo) on its own
+background; those two values are asserted as failures in the test so the fix
+cannot silently regress.
 
 ## Type and shape
 
 - Segoe UI first, then the platform sans: this is a Windows app, and the same
   family carries the Arabic UI, which a second typeface would not.
-- One radius scale, 8 px for controls and 12 px for cards and panels, so a
-  rounded corner always means the same thing.
+- Radii come from the theme (12 / 10 / 4 px), so a rounded corner means the
+  same thing within a theme and nothing is hand-set in a widget.
 - The identity motif is a drawn clock face, the same one in the app icon and the
   tray icon; there is no logo and no illustration anywhere.
 
@@ -77,5 +83,6 @@ hues did not.
 1. No widget hardcodes a colour. A widget names a role (`role="bad"`,
    `level="warn"`) and `app/ui/qt/theme.py` supplies the value, which is what
    makes a theme switch one call and keeps both palettes honest.
-2. A new colour needs a row in both palettes and a line in the contrast test.
-3. A new screen is checked in both themes before it ships.
+2. A new colour or radius needs a field in `Tokens`, a value in all three
+   themes, and a line in the contrast test.
+3. A new screen is checked in all three themes before it ships.

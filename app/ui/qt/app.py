@@ -14,6 +14,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app.service import AgentAlreadyRunning, AgentService
+from app.ui.qt import theme
 from app.ui.qt.appearance import apply_saved_theme, apply_theme, appearance_manager
 from app.ui.qt.language import apply_saved_language, language_manager
 from app.ui.qt.main_window import MainWindow
@@ -36,7 +37,7 @@ def create_app(argv: list[str] | None = None,
     # The palette goes on before the first widget exists, so the very first
     # paint is already in the right theme (and `system` is resolved against
     # this display, not a guess made at import time).
-    appearance_manager().apply(theme_choice or "system", notify=False)
+    appearance_manager().apply(theme_choice or theme.DEFAULT_THEME, notify=False)
     return app
 
 
