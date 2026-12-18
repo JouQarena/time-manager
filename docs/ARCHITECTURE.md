@@ -130,7 +130,7 @@ agent checks: browser proc alive? focus flag fresh (<5 s)? domain matches rule?
 DetectorHost → LeagueOfLegendsDetector (process table + local signals, inside a
 300 ms budget) → verdict/confidence → in session (or unknown) → stay
 WAITING_FOR_SESSION_END and re-poll : confident "no match" → BLOCK/CLOSE.
-A detector error, timeout, quarantine or plugin rejection is *unknown* — it can
+A detector error, timeout, quarantine or plugin rejection is *unknown*, it can
 only delay enforcement, never cause it (see docs/PHASE6.md).`
 
 ## 6. Security boundaries
@@ -142,9 +142,9 @@ only delay enforcement, never cause it (see docs/PHASE6.md).`
 4. Clock: durations from `time.monotonic()`; calendar day from local wall clock
    with skew/sleep detection (see `docs/LIMITATIONS.md`).
 5. Strict mode: relaunch-guard + startup repair + "unexpected shutdown"
-   detection — all transparent, listed in Settings, uninstallable. No stealth.
+   detection: all transparent, listed in Settings, uninstallable. No stealth.
 6. Phase 7 hardening (`app/core/security`, `app/windows/watchdog.py`):
-   lifecycle audit in `agent_audit` (schema v3) — a killed run is reported by
+   lifecycle audit in `agent_audit` (schema v3), a killed run is reported by
    the next one; per-day usage floors in `timemanager.floor.json` (a sibling
    of the DB, outside it) so STRICT rules evaluate `max(stored, floor)` after
    tampering; opt-in Task Scheduler watchdog that reruns the normal
@@ -152,7 +152,7 @@ only delay enforcement, never cause it (see docs/PHASE6.md).`
    STRICT website rule is armed while a supported browser runs unpaired.
    Findings surface on the dashboard, in `--security`, and in the `security`
    section of `--status-json`. Everything is visible and audited; the layer
-   only observes and reports — enforcement decisions stay in
+   only observes and reports: enforcement decisions stay in
    `core/enforcement` (see `docs/PHASE7.md` for the threat-model table and
    the honest limits).
 

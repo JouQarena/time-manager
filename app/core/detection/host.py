@@ -1,6 +1,6 @@
 """Detector host: runs game-detector plugins inside a budget and a quarantine.
 
-A game detector answers one question — "is a match running right now?" — and the
+A game detector answers one question, "is a match running right now?", and the
 engine's fail-safe depends on it never lying. Plugins are third-party-ish code
 (they can even be dropped in from the filesystem), so this module makes sure a
 plugin can misbehave *without* turning into a kill:
@@ -102,7 +102,7 @@ class ManagedDetector(GameSessionDetector):
         )
         # Reentrant: probe() holds the lock while calling _fail(), which also
         # takes it (a plain Lock deadlocks the monitor thread on the first
-        # failure — i.e. exactly when a match must be protected).
+        # failure: i.e. exactly when a match must be protected).
         self._lock = threading.RLock()
         self._running: threading.Thread | None = None
 
@@ -131,7 +131,7 @@ class ManagedDetector(GameSessionDetector):
                 )
             if self._running is not None and self._running.is_alive():
                 # The previous probe never came back; do not pile threads on top
-                # of a wedged plugin — count it and let quarantine finish it.
+                # of a wedged plugin: count it and let quarantine finish it.
                 # (`abandoned` stays untouched: that thread was counted already.)
                 return self._fail("previous probe is still running", timeout=True)
 

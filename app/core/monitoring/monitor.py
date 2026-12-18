@@ -7,7 +7,7 @@ Design notes that matter for a background agent:
   sleep. Deterministic core, thin scheduler.
 * **A failing tick never kills the agent.** Any exception is logged, counted in
   `MonitorStats.errors`, and the loop continues on the next interval. A dead
-  monitor means unlimited screen time — the worst failure mode there is.
+  monitor means unlimited screen time, the worst failure mode there is.
 * **Sleep/hibernate is detected from the monotonic clock**, because a
   suspended machine stops ticking: a gap far larger than the interval means we
   were frozen. The tracker is told (it never accrues suspended time) and the
@@ -135,7 +135,7 @@ class MonitorLoop:
     def set_tick_hook(self, hook) -> None:
         """Phase 4: called with each TickReport (IPC push, UI refresh).
 
-        A hook that throws is logged and ignored — it must never cost the user
+        A hook that throws is logged and ignored, it must never cost the user
         their enforcement.
         """
         self._tick_hook = hook

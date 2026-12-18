@@ -1,7 +1,7 @@
 """Translations for the desktop app (English + العربية).
 
-One tiny, Qt-free catalog layer so every surface — the dashboard, the tray
-menu, the dialogs, the onboarding tour and the `--status` text — can be
+One tiny, Qt-free catalog layer so every surface (the dashboard, the tray
+menu, the dialogs, the onboarding tour and the `--status` text) can be
 translated from a single place and unit-tested without a display.
 
 Design rules (kept deliberately boring):
@@ -181,17 +181,17 @@ EN: dict[str, str] = {
     "state.outside_schedule": "Outside schedule",
     "state.limit_warned": "Limit reached (warned)",
     "state.blocked_browser": "Blocked in browser",
-    "state.limit_after_match": "Limit reached — closes after the match",
-    "state.limit_closed": "Limit reached — closed",
-    "state.in_match": "In a match — waits for it to end",
-    "state.warning": "Warning — {remaining}",
-    "state.in_use": "In use — {remaining}",
+    "state.limit_after_match": "Limit reached: closes after the match",
+    "state.limit_closed": "Limit reached: closed",
+    "state.in_match": "In a match: waits for it to end",
+    "state.warning": "Warning: {remaining}",
+    "state.in_use": "In use: {remaining}",
     "state.ready": "Ready",
     "session.text": "session {duration}",
     "session.none": "no open session",
     # ------------------------------------------------------------------ health
     "health.stopped": "Stopped",
-    "health.paused": "Paused — {duration} left",
+    "health.paused": "Paused: {duration} left",
     "health.errors": "Running with {count} monitor error(s)",
     "health.degraded": "Running (limited OS support)",
     "health.monitoring": "Monitoring",
@@ -203,30 +203,30 @@ EN: dict[str, str] = {
     "status.last_error": "last error: {text}",
     "pause.banner": "Tracking paused for {duration}",
     "pause.until": " (until {time})",
-    "pause.strict": " — strict rules keep running: {names}",
+    "pause.strict": ". Strict rules keep running: {names}",
     # ---------------------------------------------------------------- security
-    "sec.unclean": "Time Manager stopped unexpectedly (last run started {when}) — "
-                   "limits were not enforced until this start.",
-    "sec.clock": "The system clock is {duration} behind the last time the agent ran — "
-                 "daily limits may have been rolled back.",
-    "sec.tamper": "{rule}: recorded usage for {day} was erased or rolled back — the "
+    "sec.unclean": "Time Manager stopped unexpectedly (last run started {when}). "
+                   "Limits were not enforced until this start.",
+    "sec.clock": "The system clock is {duration} behind the last time the agent ran. "
+                 "Daily limits may have been rolled back.",
+    "sec.tamper": "{rule}: recorded usage for {day} was erased or rolled back, so the "
                   "limit counts from the remembered {duration} instead.",
-    "sec.silent": "No browser extension connected — website limits are NOT enforced "
+    "sec.silent": "No browser extension connected, so website limits are NOT enforced "
                   "for: {rules}.",
     "sec.startup_repaired": "Windows startup was re-enabled because STRICT rules are active.",
     # ------------------------------------------------------------- side panels
-    "browser.none": "No browser connected — open the extension options and paste the "
+    "browser.none": "No browser connected. Open the extension options and paste the "
                     "token (python -m app.main --show-token).",
     "browser.active": "Active: {domains}",
-    "browser.connected_idle": "Connected — no tracked site in focus",
-    "detector.none": "No game detectors loaded — games count like any other app.",
-    "detector.quarantined": "quarantined — matches will not be closed",
+    "browser.connected_idle": "Connected: no tracked site in focus",
+    "detector.none": "No game detectors loaded, so games count like any other app.",
+    "detector.quarantined": "quarantined: matches will not be closed",
     "detector.in_session": "in session: {detail}",
     "detector.no_session": "no session: {detail}",
     "detector.unknown": "unknown: {detail}",
     "detector.waiting": "waiting for a game",
     "detector.budget": "Budget {ms} ms per probe; {quarantined} quarantined",
-    "detector.rejected": "Rejected plugin: {origin} — {reason}",
+    "detector.rejected": "Rejected plugin: {origin} ({reason})",
     "link.unavailable": "Browser link unavailable",
     "link.listening": "Listening on 127.0.0.1:{port}",
     "link.messages": "in {in_count} / out {out_count} messages",
@@ -259,7 +259,7 @@ EN: dict[str, str] = {
     "detector.source_builtin": "built-in",
     "detector.source_plugin": "plugin",
     "detector.errors": "{timeouts} timeout(s), {errors} error(s)",
-    "title.window": "Time Manager — {state}",
+    "title.window": "Time Manager: {state}",
     # ---------------------------------------------------------------- widgets
     "card.edit": "Edit",
     "card.disable": "Disable",
@@ -287,7 +287,7 @@ EN: dict[str, str] = {
     "help.title": "Add the browser extension",
     "help.intro": "Website rules are enforced by a small Chrome or Edge extension. "
                   "This is the whole job: three steps, about two minutes. Nothing "
-                  "leaves this machine — the extension talks to 127.0.0.1 only.",
+                  "leaves this machine: the extension talks to 127.0.0.1 only.",
     "help.step1": "Open chrome://extensions in Chrome (edge://extensions in Edge), "
                   "turn on Developer mode, and press \u201cLoad unpacked\u201d.",
     "help.step2": "Select this folder \u2014 the one that contains manifest.json:",
@@ -330,7 +330,7 @@ EN: dict[str, str] = {
     "tray.show_guide": "Show guide",
     "tray.language": "Language",
     "tray.quit": "Quit Time Manager",
-    "tray.tooltip": "Time Manager — {status}\n{line}",
+    "tray.tooltip": "Time Manager: {status}\n{line}",
     # ------------------------------------------------------- settings dialog
     "set.title": "Time Manager settings",
     "set.group_language": "Language",
@@ -360,7 +360,7 @@ EN: dict[str, str] = {
     "set.copy": "Copy",
     "set.regen": "Regenerate token",
     "set.hint": "Paste this token into the extension's Options page. Regenerating "
-                "invalidates the old one and restarts the browser link — you must "
+                "invalidates the old one and restarts the browser link, so you must "
                 "re-pair every browser.",
     "set.group_general": "General",
     "set.startup": "Start Time Manager with Windows",
@@ -383,7 +383,7 @@ EN: dict[str, str] = {
                  "agent for the port change to take effect.",
     "set.autostart_windows_only": " (autostart is only available on Windows)",
     "set.autostart_failed": " (autostart not configured: {error})",
-    "set.watchdog_note": " (watchdog: {action} — {detail})",
+    "set.watchdog_note": " (watchdog: {action}, {detail})",
     "set.token_copied": "Token copied to the clipboard.",
     "set.regen_title": "Regenerate token",
     "set.regen_body": "Browsers connected with the current token will be disconnected "
@@ -421,8 +421,8 @@ EN: dict[str, str] = {
     "re.warn_placeholder": "minutes before the limit, comma-separated",
     "re.when_limit": "When the limit is reached",
     "re.mode": "Mode",
-    "re.mode_normal": "Normal — instances already running may finish",
-    "re.mode_strict": "Strict — close/block immediately and on relaunch",
+    "re.mode_normal": "Normal: instances already running may finish",
+    "re.mode_strict": "Strict: close or block immediately, and on relaunch",
     "re.group_schedule": "Schedule",
     "re.always": "Always active",
     "re.days": "Days",
@@ -432,7 +432,7 @@ EN: dict[str, str] = {
     "re.action_wait": "Wait for the match to end, then close",
     "re.action_close": "Close the app",
     "re.action_prevent": "Prevent launching it",
-    "re.hint_website": "Domains only, e.g. youtube.com — subdomains count too. Blocks "
+    "re.hint_website": "Domains only, e.g. youtube.com (subdomains count too). Blocks "
                        "are enforced by the browser extension.",
     "re.hint_app": "The process name as Task Manager shows it, e.g. discord.exe. "
                    "Closing is graceful first (WM_CLOSE).",
@@ -497,12 +497,12 @@ EN: dict[str, str] = {
                           "limit, or both.",
     "tour.pause.title": "Pausing is time-boxed",
     "tour.pause.body": "Pause stops counting for 15–120 minutes. STRICT rules keep "
-                       "running while paused — that is deliberate, and the banner will "
+                       "running while paused. That is deliberate, and the banner will "
                        "say so.",
     "tour.extension.title": "Website limits need the browser extension",
     "tour.extension.body": "Website rules are enforced by a small Chrome/Edge extension "
                            "that reports the active tab. Until it is paired this panel "
-                           "says “no browser connected” — press Help right here: it "
+                           "says “no browser connected”. Press Help right here: it "
                            "shows the folder to load and the token to paste, both "
                            "copyable. The long version is docs/INSTALL-EXTENSION.md.",
     "tour.detectors.title": "Games are never interrupted",
@@ -514,12 +514,12 @@ EN: dict[str, str] = {
                           "Anti-bypass findings (a killed agent, an erased counter, a "
                           "rolled-back clock) are shown above the rule list in red.",
     "tour.language.title": "العربية / English",
-    "tour.language.body": "Click the globe in the header — or Settings ▸ Language — to "
+    "tour.language.body": "Click the globe in the header (or Settings ▸ Language) to "
                           "switch the whole app to Arabic. The layout flips to "
                           "right-to-left instantly and the choice is remembered.",
     "tour.finish.title": "That is the whole dashboard",
     "tour.finish.body": "Re-open this tour any time from the Guide button, the tray menu "
-                        "or Settings. Everything stays on this machine — no account, no "
+                        "or Settings. Everything stays on this machine: no account, no "
                         "cloud, no telemetry.",
 }
 
@@ -565,17 +565,17 @@ AR: dict[str, str] = {
     "state.outside_schedule": "خارج الجدول الزمني",
     "state.limit_warned": "انتهى الحد (تم التحذير)",
     "state.blocked_browser": "محجوب في المتصفح",
-    "state.limit_after_match": "انتهى الحد — يُغلق بعد انتهاء المباراة",
-    "state.limit_closed": "انتهى الحد — تم الإغلاق",
-    "state.in_match": "داخل مباراة — يُنتظر انتهاؤها",
-    "state.warning": "تحذير — متبقٍ {remaining}",
-    "state.in_use": "قيد الاستخدام — متبقٍ {remaining}",
+    "state.limit_after_match": "انتهى الحد: يُغلق بعد انتهاء المباراة",
+    "state.limit_closed": "انتهى الحد: تم الإغلاق",
+    "state.in_match": "داخل مباراة: يُنتظر انتهاؤها",
+    "state.warning": "تحذير: متبقٍ {remaining}",
+    "state.in_use": "قيد الاستخدام: متبقٍ {remaining}",
     "state.ready": "جاهزة",
     "session.text": "الجلسة {duration}",
     "session.none": "لا توجد جلسة مفتوحة",
     # ------------------------------------------------------------------ health
     "health.stopped": "متوقّف",
-    "health.paused": "متوقّف مؤقتًا — متبقٍ {duration}",
+    "health.paused": "متوقّف مؤقتًا: متبقٍ {duration}",
     "health.errors": "يعمل مع {count} خطأ في المراقبة",
     "health.degraded": "يعمل (دعم محدود للنظام)",
     "health.monitoring": "المراقبة جارية",
@@ -587,29 +587,29 @@ AR: dict[str, str] = {
     "status.last_error": "آخر خطأ: {text}",
     "pause.banner": "التتبع متوقّف مؤقتًا لمدة {duration}",
     "pause.until": " (حتى {time})",
-    "pause.strict": " — القواعد الصارمة تبقى فعّالة: {names}",
+    "pause.strict": ". القواعد الصارمة تبقى فعّالة: {names}",
     # ---------------------------------------------------------------- security
-    "sec.unclean": "توقّف مدير الوقت بشكل غير متوقّع (بدأت آخر جلسة في {when}) — لم "
+    "sec.unclean": "توقّف مدير الوقت بشكل غير متوقّع (بدأت آخر جلسة في {when}). لم "
                    "تُطبَّق الحدود حتى هذه المرة.",
-    "sec.clock": "ساعة النظام متأخّرة بمقدار {duration} عن آخر تشغيل للوكيل — ربما تم "
+    "sec.clock": "ساعة النظام متأخّرة بمقدار {duration} عن آخر تشغيل للوكيل، وربما تم "
                  "التراجع عن الحدود اليومية.",
-    "sec.tamper": "{rule}: مُسح الاستخدام المسجَّل ليوم {day} أو تم التراجع عنه — "
+    "sec.tamper": "{rule}: مُسح الاستخدام المسجَّل ليوم {day} أو تم التراجع عنه، لذا "
                   "يُحتسب الحد من {duration} المحفوظة بدلًا من ذلك.",
-    "sec.silent": "لا توجد إضافة متصفح متصلة — حدود المواقع غير مُفعَّلة لـ: {rules}.",
+    "sec.silent": "لا توجد إضافة متصفح متصلة، لذا حدود المواقع غير مُفعَّلة لـ: {rules}.",
     "sec.startup_repaired": "أُعيد تفعيل بدء التشغيل مع ويندوز لأن قواعد صارمة مُفعَّلة.",
     # ------------------------------------------------------------- side panels
-    "browser.none": "لا يوجد متصفح متصل — افتح إعدادات الإضافة والصق الرمز "
+    "browser.none": "لا يوجد متصفح متصل. افتح إعدادات الإضافة والصق الرمز "
                     "(python -m app.main --show-token).",
     "browser.active": "النشط: {domains}",
-    "browser.connected_idle": "متصل — لا موقع متتبَّع في المقدمة",
-    "detector.none": "لا توجد كاشفات ألعاب محمَّلة — تُحتسب الألعاب مثل أي تطبيق آخر.",
-    "detector.quarantined": "معزول — لن تُغلق المباريات",
+    "browser.connected_idle": "متصل: لا موقع متتبَّع في المقدمة",
+    "detector.none": "لا توجد كاشفات ألعاب محمَّلة، لذا تُحتسب الألعاب مثل أي تطبيق آخر.",
+    "detector.quarantined": "معزول: لن تُغلق المباريات",
     "detector.in_session": "داخل جلسة: {detail}",
     "detector.no_session": "لا جلسة: {detail}",
     "detector.unknown": "غير معروف: {detail}",
     "detector.waiting": "في انتظار لعبة",
     "detector.budget": "الميزانية {ms} ملي ثانية لكل فحص؛ {quarantined} معزول",
-    "detector.rejected": "إضافة مرفوضة: {origin} — {reason}",
+    "detector.rejected": "إضافة مرفوضة: {origin} ({reason})",
     "link.unavailable": "رابط المتصفح غير متاح",
     "link.listening": "يستمع على 127.0.0.1:{port}",
     "link.messages": "وارد {in_count} / صادر {out_count} رسالة",
@@ -641,7 +641,7 @@ AR: dict[str, str] = {
     "detector.source_builtin": "مدمج",
     "detector.source_plugin": "إضافة",
     "detector.errors": "{timeouts} مهلة و{errors} خطأ",
-    "title.window": "مدير الوقت — {state}",
+    "title.window": "مدير الوقت: {state}",
     # ---------------------------------------------------------------- widgets
     "card.edit": "تعديل",
     "card.disable": "تعطيل",
@@ -668,15 +668,15 @@ AR: dict[str, str] = {
     "mw.panel_help": "مساعدة",
     "help.title": "تثبيت إضافة المتصفح",
     "help.intro": "قواعد المواقع ينفّذها امتداد صغير لمتصفح Chrome أو Edge. المهمة كلها "
-                  "ثلاث خطوات وتستغرق دقيقتين تقريبًا. ولا شيء يغادر هذا الجهاز — "
+                  "ثلاث خطوات وتستغرق دقيقتين تقريبًا. ولا شيء يغادر هذا الجهاز: "
                   "الإضافة تتحدث مع 127.0.0.1 فقط.",
     "help.step1": "افتح ‎chrome://extensions‎ في Chrome (و‎edge://extensions‎ في Edge)، "
                   "وشغّل «وضع المطوّر» (Developer mode)، ثم اضغط «Load unpacked».",
-    "help.step2": "اختر هذا المجلد — المجلد الذي يحتوي على ‎manifest.json‎:",
+    "help.step2": "اختر هذا المجلد، أي المجلد الذي يحتوي على ‎manifest.json‎:",
     "help.path_note": "في التثبيت المحزوم يوجد داخل مجلد التطبيق بجوار "
                       "TimeManagerTray.exe؛ ويطبعه الأمر "
                       "TimeManager.exe --show-extension-path.",
-    "help.path_missing": "ملف ‎manifest.json‎ غير موجود في هذا المجلد — هذه النسخة "
+    "help.path_missing": "ملف ‎manifest.json‎ غير موجود في هذا المجلد، أي أن هذه النسخة "
                          "تنقصها بيانات الإضافة. أعد تثبيت التطبيق (أو شغّله من "
                          "المصدر) لاستعادتها.",
     "help.step3": "افتح «إعدادات» الإضافة، والصق رمز الاقتران، ثم اضغط "
@@ -711,7 +711,7 @@ AR: dict[str, str] = {
     "tray.show_guide": "عرض الدليل",
     "tray.language": "اللغة",
     "tray.quit": "إغلاق مدير الوقت",
-    "tray.tooltip": "مدير الوقت — {status}\n{line}",
+    "tray.tooltip": "مدير الوقت: {status}\n{line}",
     # ------------------------------------------------------- settings dialog
     "set.title": "إعدادات مدير الوقت",
     "set.group_language": "اللغة",
@@ -742,7 +742,7 @@ AR: dict[str, str] = {
     "set.copy": "نسخ",
     "set.regen": "تجديد الرمز",
     "set.hint": "الصق هذا الرمز في صفحة إعدادات الإضافة. تجديد الرمز يُلغي الرمز "
-                "القديم ويعيد تشغيل رابط المتصفح — وستحتاج إلى إعادة اقتران كل متصفح.",
+                "القديم ويعيد تشغيل رابط المتصفح، وستحتاج إلى إعادة اقتران كل متصفح.",
     "set.group_general": "عام",
     "set.startup": "تشغيل مدير الوقت مع ويندوز",
     "set.notifications": "إظهار إشعارات سطح المكتب للتحذيرات والحدود",
@@ -762,7 +762,7 @@ AR: dict[str, str] = {
                  "أعد تشغيل الوكيل ليأخذ تغيير المنفذ مفعوله.",
     "set.autostart_windows_only": " (بدء التشغيل التلقائي متاح على ويندوز فقط)",
     "set.autostart_failed": " (لم يُضبط بدء التشغيل التلقائي: {error})",
-    "set.watchdog_note": " (المهمة المجدولة: {action} — {detail})",
+    "set.watchdog_note": " (المهمة المجدولة: {action}, {detail})",
     "set.token_copied": "تم نسخ الرمز إلى الحافظة.",
     "set.regen_title": "تجديد الرمز",
     "set.regen_body": "سيتم فصل المتصفحات المتصلة بالرمز الحالي ويلزم إعادة "
@@ -800,8 +800,8 @@ AR: dict[str, str] = {
     "re.warn_placeholder": "دقائق قبل انتهاء الحد، مفصولة بفواصل",
     "re.when_limit": "عند بلوغ الحد",
     "re.mode": "الوضع",
-    "re.mode_normal": "عادي — يُترك للنُسخ العاملة حاليًا أن تُكمل",
-    "re.mode_strict": "صارم — الإغلاق/الحجب فورًا وعند إعادة التشغيل",
+    "re.mode_normal": "عادي: يُترك للنُسخ العاملة حاليًا أن تُكمل",
+    "re.mode_strict": "صارم: الإغلاق أو الحجب فورًا وعند إعادة التشغيل",
     "re.group_schedule": "الجدول الزمني",
     "re.always": "فعّالة دائمًا",
     "re.days": "الأيام",
@@ -811,7 +811,7 @@ AR: dict[str, str] = {
     "re.action_wait": "الانتظار حتى انتهاء المباراة ثم الإغلاق",
     "re.action_close": "إغلاق التطبيق",
     "re.action_prevent": "منع تشغيله",
-    "re.hint_website": "النطاقات فقط، مثل youtube.com — وتُحتسب النطاقات الفرعية "
+    "re.hint_website": "النطاقات فقط، مثل youtube.com (وتُحتسب النطاقات الفرعية "
                        "أيضًا. الحجب تنفّذه إضافة المتصفح.",
     "re.hint_app": "اسم العملية كما يظهر في «إدارة المهام»، مثل discord.exe. "
                    "الإغلاق يتم بلطف أولًا (WM_CLOSE).",
@@ -875,12 +875,12 @@ AR: dict[str, str] = {
                           "كليهما.",
     "tour.pause.title": "الإيقاف المؤقت محدود بوقت",
     "tour.pause.body": "الإيقاف المؤقت يوقف الاحتساب من ١٥ إلى ١٢٠ دقيقة. القواعد "
-                       "الصارمة تبقى فعّالة أثناء الإيقاف — وهذا مقصود، وسيظهر تنبيه "
+                       "الصارمة تبقى فعّالة أثناء الإيقاف. وهذا مقصود، وسيظهر تنبيه "
                        "بذلك.",
     "tour.extension.title": "حدود المواقع تحتاج إضافة المتصفح",
     "tour.extension.body": "قواعد المواقع تنفّذها إضافة صغيرة لمتصفح Chrome أو Edge "
                            "تُبلّغ عن علامة التبويب النشطة. إلى أن يتم الاقتران ستقول "
-                           "هذه اللوحة «لا يوجد متصفح متصل» — اضغط «مساعدة» هنا: تعرض "
+                           "هذه اللوحة «لا يوجد متصفح متصل». اضغط «مساعدة» هنا: تعرض "
                            "المجلد المطلوب تحميله والرمز المطلوب لصقه، وكلاهما قابل "
                            "للنسخ. والشرح الكامل في docs/INSTALL-EXTENSION.md.",
     "tour.detectors.title": "لا تُقاطَع الألعاب أبدًا",
@@ -892,12 +892,12 @@ AR: dict[str, str] = {
                           "التحايل (وكيل أُغلق، عدّاد مُمحى، ساعة متراجعة) تظهر بالأحمر "
                           "أعلى قائمة القواعد.",
     "tour.language.title": "العربية / English",
-    "tour.language.body": "اضغط أيقونة الكرة الأرضية في الأعلى — أو الإعدادات ▸ اللغة — "
+    "tour.language.body": "اضغط أيقونة الكرة الأرضية في الأعلى (أو الإعدادات ▸ اللغة) "
                           "لتحويل التطبيق بالكامل إلى العربية. ينقلب الاتجاه إلى "
                           "اليمين‑إلى‑اليسار فورًا ويُحفظ اختيارك.",
     "tour.finish.title": "هذه هي لوحة التحكم كاملة",
     "tour.finish.body": "يمكنك إعادة هذه الجولة في أي وقت من زر «الدليل» أو قائمة أيقونة "
-                        "النظام أو الإعدادات. كل شيء يبقى على هذا الجهاز — بلا حساب ولا "
+                        "النظام أو الإعدادات. كل شيء يبقى على هذا الجهاز: بلا حساب ولا "
                         "سحابة ولا تتبّع.",
 }
 

@@ -150,7 +150,7 @@ def test_health_reports_trouble_first():
     # if a tick also failed (the status line still spells the error out).
     paused = Snapshot(day="d", running=True, paused=True, pause_remaining_seconds=60,
                       tick_errors=1, last_tick_error="boom")
-    assert vm.health(paused) == (vm.ROLE_WARN, "Paused — 1m left")
+    assert vm.health(paused) == (vm.ROLE_WARN, "Paused: 1m left")
     assert "boom" in vm.status_line(paused)
     # Limited OS support (no foreground detection) is a warning, not a failure
     linux = Snapshot(day="d", running=True, degraded="no foreground detection")
@@ -173,7 +173,7 @@ def test_browser_and_link_lines():
     assert lines == ["Active: youtube.com"]
     named = Snapshot(day="d", browsers_connected=1, browser_domains=[],
                      ipc_clients=[{"browser": "chrome", "version": "0.2.0"}])
-    assert vm.browser_lines(named) == ["chrome · 0.2.0", "Connected — no tracked site in focus"]
+    assert vm.browser_lines(named) == ["chrome · 0.2.0", "Connected: no tracked site in focus"]
     assert any("17846" in line for line in vm.link_lines(snapshot))
     assert any("12" in line for line in vm.link_lines(snapshot))
 
@@ -211,7 +211,7 @@ def test_detector_lines_flag_trouble():
 
 def test_detector_lines_when_nothing_is_registered():
     assert vm.detector_lines(Snapshot(day="d")) == [
-        "No game detectors loaded — games count like any other app."]
+        "No game detectors loaded, so games count like any other app."]
 
 
 def test_timeline_formats_records():

@@ -125,7 +125,7 @@
     const update = () => {
       const left = target - Date.now();
       if (left <= 0) {
-        node.textContent = "Limits have reset — reload to continue.";
+        node.textContent = "Limits have reset, reload to continue.";
         return;
       }
       const hours = Math.floor(left / 3600000);

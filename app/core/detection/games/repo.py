@@ -1,4 +1,4 @@
-"""R.E.P.O. session detector — honest coarseness, by the spec's own rule.
+"""R.E.P.O. session detector: honest coarseness, by the spec's own rule.
 
 R.E.P.O. (semiwork, Unity, Steam) has **no public local indicator** that
 separates "in the shop/menu" from "inside an active level": one process
@@ -9,12 +9,12 @@ enormously during play, which makes *freshness* weak evidence at best).
 
 The spec is explicit about this case: when reliable session detection is not
 technically possible with supported local signals, document the limitation and
-fall back to the safest available behaviour — never pretend to be accurate.
+fall back to the safest available behaviour, never pretend to be accurate.
 
 | Observation | Verdict | Enforcement |
 | --- | --- | --- |
-| `REPO.exe` is running (menu, shop or level — cannot tell apart) | in session, confidence 0.5 | WAIT |
-| The game process just exited (< `settle_seconds`) — a level end followed by a crash-to-desktop or a clean exit look identical | unknown, confidence 0.0 | WAIT |
+| `REPO.exe` is running (menu, shop or level, cannot tell apart) | in session, confidence 0.5 | WAIT |
+| The game process just exited (< `settle_seconds`), a level end followed by a crash-to-desktop or a clean exit look identical | unknown, confidence 0.0 | WAIT |
 | Only Steam is running, game gone for >= `settle_seconds` | **not** in session, confidence 1.0 | enforce |
 | Nothing REPO/Steam-related is running | **not** in session, confidence 1.0 | enforce |
 
@@ -52,7 +52,7 @@ def default_log_dirs() -> list[Path]:
 
 
 class PlayerLogWatcher:
-    """Freshness of R.E.P.O.'s Unity `Player.log` — weak evidence, honestly.
+    """Freshness of R.E.P.O.'s Unity `Player.log`, weak evidence, honestly.
 
     The game writes this log in the menu as well as in levels, so freshness
     alone can NOT distinguish a session. It is used only as corroborating
@@ -142,7 +142,7 @@ class RepoDetector(GameSessionDetector):
         if game_running:
             self._last_game_seen = now
             detail = ("game process is running (menu, shop and levels share one "
-                      "process — no public local signal separates them)")
+                      "process: no public local signal separates them)")
             if self._logs_fresh():
                 detail += " + Player.log active"
             return SessionVerdict(in_session=True, confidence=0.5, detail=detail)
@@ -151,19 +151,19 @@ class RepoDetector(GameSessionDetector):
         if launcher_running and not settled:
             return SessionVerdict(
                 in_session=True, confidence=0.0,
-                detail=(f"game process exited {since:.0f}s ago — waiting out the "
+                detail=(f"game process exited {since:.0f}s ago, waiting out the "
                         f"settle window ({self.settle_seconds:.0f}s)"),
             )
         if settled:
             # Steam may or may not be up; with the game process gone and
             # settled there is no session to protect.
             reason = ("R.E.P.O. is not running" if not launcher_running
-                      else f"game closed — Steam only, for over {self.settle_seconds:.0f}s")
+                      else f"game closed: Steam only, for over {self.settle_seconds:.0f}s")
             return SessionVerdict(in_session=False, confidence=1.0, detail=reason)
         # Not settled and no launcher seen: still protect the just-exited game.
         return SessionVerdict(
             in_session=True, confidence=0.0,
-            detail=(f"game process exited {since:.0f}s ago — waiting out the "
+            detail=(f"game process exited {since:.0f}s ago, waiting out the "
                     f"settle window ({self.settle_seconds:.0f}s)"),
         )
 

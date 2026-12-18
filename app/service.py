@@ -1,4 +1,4 @@
-"""AgentService — the one object that owns a running agent.
+"""AgentService: the one object that owns a running agent.
 
 Everything that used to be wired by hand in `app/cli/monitor.py` (database,
 tracker, engine, resolver, closer, executor, IPC server, monitor loop) lives
@@ -241,7 +241,7 @@ class AgentService:
         self.token: str = ""
         self.last_error: str = ""
         self.degraded: str = ""
-        # Phase 7 — security & anti-bypass hardening.
+        # Phase 7: security & anti-bypass hardening.
         self.lifecycle: LifecycleAudit | None = None
         self.floor: UsageFloor | None = None
         self.bypass: BypassWatch | None = None
@@ -263,7 +263,7 @@ class AgentService:
 
         Returns True when the agent is running. Raises AgentAlreadyRunning when
         another live instance owns the profile. Never raises for a *missing*
-        optional capability (e.g. no websockets) — that is reported in
+        optional capability (e.g. no websockets), that is reported in
         `degraded`/`last_error` instead.
         """
         if self._ready:
@@ -278,7 +278,7 @@ class AgentService:
             if recovered:
                 log.warning("Crash recovery: sealed %s unfinished session row(s).", recovered)
 
-            # Phase 7 — security hardening. Read-only status views
+            # Phase 7: security hardening. Read-only status views
             # (--status-json against a live agent) must never touch the audit
             # trail: no START/STOP rows, no tamper findings of their own.
             if self.read_only_note:
@@ -386,7 +386,7 @@ class AgentService:
             self.monitor.set_tick_hook(lambda report: self.bridge.on_tick(report.outcomes))
             self.monitor.set_pause_provider(self.pause_ctl)
 
-            # Phase 7 — runtime bypass observation (silent extension, etc.).
+            # Phase 7: runtime bypass observation (silent extension, etc.).
             silence_seconds = float(
                 self.db.get_setting("extension_silence_seconds", 60) or 60
             )
@@ -400,7 +400,7 @@ class AgentService:
             )
 
             # Port source of truth: the settings-table override (the UI's
-            # Settings dialog writes it) — EXCEPT an explicit ipc_port=0 in
+            # Settings dialog writes it): EXCEPT an explicit ipc_port=0 in
             # AppSettings, which means "OS, choose a free port" and exists so
             # the demo and the tests never fight a live agent for 17846
             # (field-observed on the first Windows machine that ran pytest
@@ -424,7 +424,7 @@ class AgentService:
                 log.error("%s", self.last_error)
 
             if not self.read_only_note:
-                # Phase 7 — STRICT hardening: a STRICT rule must not silently
+                # Phase 7: STRICT hardening: a STRICT rule must not silently
                 # lose its autostart entry, and (opt-in) a watchdog task can
                 # revive a killed agent. Both are transparent and audited.
                 notifier = self._notifier or build_notifier()
@@ -502,7 +502,7 @@ class AgentService:
     def running(self) -> bool:
         """The agent is up (database open, monitor + link built).
 
-        Whether the worker *thread* is currently looping is separate — a CLI
+        Whether the worker *thread* is currently looping is separate, a CLI
         snapshot intentionally runs without it (`monitor["thread"]` in JSON).
         """
         return self._ready

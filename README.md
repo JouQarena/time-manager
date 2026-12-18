@@ -1,8 +1,8 @@
-# Time Manager — Windows App, Website & Game Time Manager
+# Time Manager: Windows App, Website & Game Time Manager
 
 A local-first, offline-first personal time-management system for Windows 10/11.
 Create rules for the applications, games and websites that eat your day, set
-limits, and Time Manager enforces them — intelligently, transparently, and
+limits, and Time Manager enforces them, intelligently, transparently, and
 entirely on your machine.
 
 **Two parts, one system:**
@@ -12,13 +12,13 @@ entirely on your machine.
   serves an authenticated local WebSocket for browsers, lives in the System
   Tray, starts with Windows. Packaged as a portable build by PyInstaller.
 - **Browser extension** (Manifest V3, Chrome/Edge): reports the *active* tab's
-  domain and focus state — time counts only while you are actually looking at
-  a page — and renders a local block page when a website limit is reached.
+  domain and focus state: time counts only while you are actually looking at
+  a page: and renders a local block page when a website limit is reached.
 
 **No cloud. No accounts. No telemetry. Nothing leaves your machine.**
 
 ```
-League of Legends     ███░░░░░░░  in a match — waits for it to end
+League of Legends     ███░░░░░░░  in a match, waits for it to end
 YouTube               ████████░░  blocked in browser · resets at midnight
 Discord               ██████░░░░  closed at limit · relaunch prevented
 ```
@@ -29,10 +29,10 @@ Discord               ██████░░░░  closed at limit · relaunc
 
 **Portable app (recommended):** no prebuilt releases are published yet, so
 build the portable zip yourself with **`build.bat`** (see "Want the actual
-`.exe` files?" below), unzip anywhere, run **`TimeManagerTray.exe`**. Full instructions — installer,
-update, uninstall, troubleshooting — in **[docs/PACKAGING.md](docs/PACKAGING.md)**.
+`.exe` files?" below), unzip anywhere, run **`TimeManagerTray.exe`**. Full instructions, installer,
+update, uninstall, troubleshooting, in **[docs/PACKAGING.md](docs/PACKAGING.md)**.
 
-**From source (development):** double-click **`setup.bat`** — it finds Python,
+**From source (development):** double-click **`setup.bat`**, it finds Python,
 creates the venv, installs everything and verifies with the test suite. Then
 double-click **`run.bat`** to start the app. Prefer doing it by hand?
 
@@ -48,7 +48,7 @@ pytest -q                         # 597 tests, ~30 s, any OS
 PyInstaller build tools, `--no-test` skips the verification. Linux/macOS
 developers: `./setup.sh`.
 
-**Want the actual `.exe` files?** Double-click **`build.bat`** — it runs the
+**Want the actual `.exe` files?** Double-click **`build.bat`**, it runs the
 test suite, then produces `dist\TimeManager\TimeManagerTray.exe` (the
 desktop app) plus a shareable portable zip. See
 [docs/PACKAGING.md](docs/PACKAGING.md).
@@ -56,7 +56,7 @@ desktop app) plus a shareable portable zip. See
 Core-engine work also runs on Linux/macOS; Windows-only features (foreground
 window, tray, startup) are guarded and fail with a clear message elsewhere.
 `python -m app.main --simulate` plays a deterministic 40-minute demo on a fake
-machine — the fastest way to see enforcement happen.
+machine: the fastest way to see enforcement happen.
 
 **Connect the browser extension (once):** the short version is below. The
 full walkthrough, with troubleshooting, is
@@ -81,7 +81,7 @@ python -m app.main --show-extension-path    # where the extension lives
 | --- | --- |
 | **App rules** | Daily + session limits, warnings at configurable thresholds, graceful close → forced close, relaunch prevention, schedules (days + time windows), foreground-only accounting. |
 | **Website rules** | Domain-normalized matching, counts only the active+focused tab, in-extension block page with reset time, background tabs/minimized browsers never count. |
-| **Game rules** | Fail-safe session detectors for League of Legends, VALORANT, R.E.P.O. and Teamfight Tactics — a limit reached mid-match **waits for the match to end**, never interrupts. Drop-in detector plugins for other games. |
+| **Game rules** | Fail-safe session detectors for League of Legends, VALORANT, R.E.P.O. and Teamfight Tactics, a limit reached mid-match **waits for the match to end**, never interrupts. Drop-in detector plugins for other games. |
 | **Strict mode** | Per-rule: relaunch prevention every tick, autostart repair, immunity to pause, usage that survives database tampering. |
 | **Anti-bypass** | A killed agent reports the gap at the next start; opt-in Task-Scheduler watchdog revives it within a minute; clock-rollback and extension-silence detection; everything audited and visible (`--security`). |
 | **Safety** | Crash recovery, monotonic timing (clock edits can't distort usage), suspend-aware, protected system processes never touched, single instance per profile. |
@@ -89,7 +89,7 @@ python -m app.main --show-extension-path    # where the extension lives
 | **Appearance** | Light and dark are both complete themes: every screen, every colour pair, checked for WCAG AA contrast. Switch from the header button or **Settings ▸ Appearance**; the choice is remembered in `config.json`, and *System* follows the Windows light or dark setting. |
 | **Guided tour** | A built-in walkthrough (Guide button / tray menu) that dims the dashboard, spotlights one control at a time and points at it with an arrow. Runs once on a fresh install, never again unless asked. |
 | **Extension guide** | The extension ships its own in-browser guide (opens on first install, linked from its options and popup), alongside `docs/INSTALL-EXTENSION.md` and `docs/EXTENSION.md`. |
-| **Languages** | English (default) and **العربية** — switch from the header globe, the tray menu or Settings ▸ Language. Applies instantly (no restart), remembers the choice, and flips the whole UI right-to-left. |
+| **Languages** | English (default) and **العربية**، switch from the header globe, the tray menu or Settings ▸ Language. Applies instantly (no restart), remembers the choice, and flips the whole UI right-to-left. |
 
 ## The CLI
 
@@ -161,8 +161,7 @@ close the client. Pick the game in the rule editor's *Known game* list, set
 Nothing a detector does can turn into a closed game: **unknown always means
 wait**. Per-game honesty (full tables in [docs/PHASE8.md](docs/PHASE8.md)):
 VALORANT's menu and match share one process and R.E.P.O. exposes no session
-signal, so those rules wait while the game is up and enforce once it closes —
-documented coarseness, not pretended accuracy. TFT shares its match process
+signal, so those rules wait while the game is up and enforce once it closes, documented coarseness, not pretended accuracy. TFT shares its match process
 with every League mode, so a TFT rule never closes the process while any match
 might be live.
 
@@ -179,7 +178,7 @@ might be live.
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Browser ↔ agent WebSocket protocol (message shapes, validation) |
 | [docs/STATE_MACHINE.md](docs/STATE_MACHINE.md) | The enforcement state machine, per state and transition |
 | [docs/TESTING.md](docs/TESTING.md) | Test strategy + the manual on-Windows test plans (incl. the per-game matrix) |
-| [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | Honest trade-offs and known ceilings — read this one |
+| [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | Honest trade-offs and known ceilings, read this one |
 | [docs/PHASE1.md](docs/PHASE1.md) … [PHASE9.md](docs/PHASE9.md) | Per-phase records of what was built and verified |
 
 ## Project layout
@@ -215,7 +214,7 @@ Everything is under `%APPDATA%\TimeManager\`:
 (packaged builds). Uninstalling never deletes it; delete the folder yourself
 for a clean slate. Details: [docs/SECURITY-PRIVACY.md](docs/SECURITY-PRIVACY.md).
 
-## Roadmap — all ten phases complete
+## Roadmap: all ten phases complete
 
 1. ✅ Architecture + core foundation ([PHASE1](docs/PHASE1.md))
 2. ✅ Core engine: tracker, daily/session accounting, recovery ([PHASE2](docs/PHASE2.md))
@@ -245,7 +244,7 @@ drift from the UI:
 
 All usage data is local and stays local. The extension talks only to
 `ws://127.0.0.1:<port>` with a per-machine secret token and sends **domains
-only** — never full URLs, never page content, never history. The agent makes
+only**: never full URLs, never page content, never history. The agent makes
 zero internet connections. See
 **[docs/SECURITY-PRIVACY.md](docs/SECURITY-PRIVACY.md)** for the complete
 data inventory and how to verify every claim, and

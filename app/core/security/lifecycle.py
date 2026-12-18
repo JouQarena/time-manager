@@ -1,11 +1,11 @@
-"""Agent lifecycle audit — "did the agent stop without saying so?"
+"""Agent lifecycle audit: "did the agent stop without saying so?"
 
 Bypass vector this closes (spec §15): the user kills the agent, uses tracked
 apps freely, then restarts it. Killing a process leaves no trace in the
 process itself, so the trace lives in the database: every run writes a START
 row when it takes over the profile and a STOP row on clean shutdown. At the
 next start, a START with no matching STOP means the previous run ended
-uncleanly — killed, crashed, or power-lost — and the user is told, with the
+uncleanly: killed, crashed, or power-lost, and the user is told, with the
 timestamp of the last known heartbeat, that limits were not enforced in
 between.
 
@@ -13,7 +13,7 @@ Rules:
 - Only the instance that owns the profile writes lifecycle rows; a second
   instance (exit 3) and read-only status runs never touch the audit.
 - STOP is written only on an intentional `stop()`. SIGKILL, power loss and
-  crashes therefore *cannot* fake a clean stop — they simply never write one.
+  crashes therefore *cannot* fake a clean stop, they simply never write one.
 - Detection is purely historical: it never blocks the new run.
 """
 

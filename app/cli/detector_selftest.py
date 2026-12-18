@@ -1,4 +1,4 @@
-"""`python -m app.main --detector-selftest` — proof that game detection is safe.
+"""`python -m app.main --detector-selftest`, proof that game detection is safe.
 
 Runs the *real* detector stack (loader → host → LeagueOfLegendsDetector → guard
 → state machine → executor) against a scripted machine and a fake game
@@ -561,7 +561,7 @@ def run(verbose: bool = True) -> dict:
             print()
             passed = sum(1 for step in steps if step.ok)
             print(f"{passed}/{len(steps)} steps passed"
-                  f"{' — ALL PASS' if report_out['ok'] else ' — FAILURES ABOVE'}")
+                  f"{', ALL PASS' if report_out['ok'] else ', FAILURES ABOVE'}")
             print(f"mid-match state={report_out['mid_match_state']} "
                   f"final state={report_out['final_state']} "
                   f"closes={len(closed)}")

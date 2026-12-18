@@ -151,7 +151,7 @@ def _resolve_limit(
                 new_state=RuleState.WAITING_FOR_SESSION_END,
                 user_message=(
                     f"{rule.name}: {limit_word.lower()} limit reached. "
-                    "Current match detected — it will be allowed to finish."
+                    "Current match detected: it will be allowed to finish."
                 ),
                 **base,  # type: ignore[arg-type]
             )

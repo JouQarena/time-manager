@@ -3,7 +3,7 @@
 // instantly even when the agent is unreachable.
 
 function formatDuration(seconds) {
-  if (seconds === null || seconds === undefined) return "—";
+  if (seconds === null || seconds === undefined) return ", ";
   const total = Math.max(0, Math.round(seconds));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
@@ -26,9 +26,9 @@ function reasonText(reason) {
 }
 
 const STATUS_TEXT = {
-  connected: (s) => `Connected to the agent (v${s.agentVersion || "?"}) — port ${s.port}`,
+  connected: (s) => `Connected to the agent (v${s.agentVersion || "?"}), port ${s.port}`,
   connecting: () => "Connecting to the agent…",
-  disconnected: () => "Agent not reachable — nothing is being counted",
+  disconnected: () => "Agent not reachable, nothing is being counted",
   disabled: () => "Turned off in settings",
   error: (s) => s.lastError || "Error talking to the agent",
 };

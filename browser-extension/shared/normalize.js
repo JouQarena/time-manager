@@ -1,4 +1,4 @@
-// Domain normalization — MUST mirror app/core/rules/matcher.py.
+// Domain normalization: MUST mirror app/core/rules/matcher.py.
 //
 // Rule "youtube.com" matches "youtube.com" and "*.youtube.com" only, never
 // "fakeyoutube.com" nor "youtube.com.evil.com". Invalid input returns "" so

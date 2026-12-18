@@ -4,7 +4,7 @@ Bypass vector this closes (spec §15: "restart the browser"): website rules
 are enforced *through* the browser extension. A user can defeat that by
 disabling/uninstalling the extension, browsing from a profile that never had
 it, or restarting the browser and never letting it reconnect. The agent
-cannot force a browser to keep an extension — but it can notice the hole and
+cannot force a browser to keep an extension, but it can notice the hole and
 say so loudly, instead of silently counting nothing:
 
     STRICT website rule enabled
@@ -17,7 +17,7 @@ When a connection returns, the episode is closed with an EXTENSION_RESTORED
 audit row. Alerts are advisory for NORMAL rules and *actionable* for STRICT
 ones; the dashboard shows both.
 
-This module never decides enforcement — it only produces `BypassAlert`s for
+This module never decides enforcement, it only produces `BypassAlert`s for
 the monitor loop to surface. That keeps the enforcement path in one place.
 """
 
@@ -108,7 +108,7 @@ class BypassWatch:
                     self._episode_open.add(rid)
                     message = (
                         f"{rule.name}: no browser extension is connected while "
-                        f"{'/'.join(SUPPORTED_BROWSER_EXES)} is running — this "
+                        f"{'/'.join(SUPPORTED_BROWSER_EXES)} is running, this "
                         "website limit cannot be enforced right now."
                     )
                     self._audit("EXTENSION_SILENT", "warning", f"rule={rule.name!r}")
@@ -116,7 +116,7 @@ class BypassWatch:
                     alerts.append(BypassAlert("EXTENSION_SILENT", rid, rule.name, message))
                 elif now - self._last_notified.get(rid, now) >= self.renotify_seconds:
                     message = (
-                        f"{rule.name}: still no browser extension connected — "
+                        f"{rule.name}: still no browser extension connected, "
                         "the website limit remains unenforced."
                     )
                     self._notify(rid, message, urgent=False, now=now)
@@ -146,6 +146,6 @@ class BypassWatch:
         if self.notifier is None:
             return
         try:
-            self.notifier.notify("Time Manager — bypass warning", message, urgent=urgent)
+            self.notifier.notify("Time Manager: bypass warning", message, urgent=urgent)
         except Exception:  # noqa: BLE001
             log.warning("Bypass notification failed.", exc_info=True)

@@ -101,7 +101,7 @@ class Tracker:
         last_wall, last_mono = self._baseline
         note = classify_skew(now_wall - last_wall, now_mono - last_mono, self.SKEW_TOLERANCE)
         if note is not None:
-            log.warning("Clock anomaly: %s — closing sessions safely.", note)
+            log.warning("Clock anomaly: %s, closing sessions safely.", note)
             self._db.log_clock(f"tracker anomaly, sessions safely closed: {note}")
             self._close_all_internal()
             self._baseline = (now_wall, now_mono)
@@ -213,7 +213,7 @@ class Tracker:
             st = self._active[rule_id]
             self._persist_rule(rule_id, st)
             # Sessions closed here kept only already-attributed time (their
-            # heartbeat value) — the anomalous gap itself attributes 0.
+            # heartbeat value): the anomalous gap itself attributes 0.
             self._db.close_session(st.session_id, st.segment_seconds)
             del self._active[rule_id]
 
@@ -247,8 +247,8 @@ class Tracker:
     def close_rule(self, rule_id: int) -> bool:
         """Persist + seal one rule's open session (True if one was open).
 
-        Used when counting must stop at a hard boundary — a pause starting, for
-        example — so the interval in progress is not billed afterwards.
+        Used when counting must stop at a hard boundary, a pause starting, for
+        example: so the interval in progress is not billed afterwards.
         """
         st = self._active.get(rule_id)
         if st is None:

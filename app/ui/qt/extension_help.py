@@ -3,7 +3,7 @@
 Reached from the *Help* button on the dashboard's **Browser extension** panel.
 It says the same three things `docs/INSTALL-EXTENSION.md` says, but with the two
 values a user cannot guess: **this** install's extension folder and **this**
-machine's pairing token — both copyable, so the whole job can be done without a
+machine's pairing token: both copyable, so the whole job can be done without a
 terminal or a screenshot.
 
 The wording is deliberately short: three steps, nothing to scroll past on a

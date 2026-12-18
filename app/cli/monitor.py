@@ -1,4 +1,4 @@
-"""`python -m app.main --monitor` — the real agent loop, no GUI.
+"""`python -m app.main --monitor`: the real agent loop, no GUI.
 
 This is what Phase 3 ships for hands-on verification on Windows before the
 Phase 7 tray/GUI exists. Ctrl-C stops it cleanly (tracker closed, DB flushed,
@@ -53,7 +53,7 @@ def build_agent(db_path: str | None = None) -> tuple[MonitorLoop, Database, IpcS
     tracker = Tracker(db, clock)
     engine = RuleEngine(db, tracker, clock)
 
-    # Game detectors (Phase 6) — same wiring as the service: built-ins with the
+    # Game detectors (Phase 6): same wiring as the service: built-ins with the
     # real local signals, plus drop-in plugins from <profile>/detectors.
     detectors, detector_report = host_from_settings(db)
     if detector_report.rejected:
@@ -126,12 +126,12 @@ def run_monitor(db_path: str | None = None) -> int:
 
     loop, db, ipc = build_agent(db_path)
     rules = db.list_rules()
-    print(f"Time Manager monitor — {len(rules)} rule(s), interval {loop.interval}s.")
+    print(f"Time Manager monitor: {len(rules)} rule(s), interval {loop.interval}s.")
     if ipc.bound_port:
         print(f"  browser link: ws://{ipc.host}:{ipc.bound_port} "
               f"(token in {config_path()})")
     else:
-        print(f"  browser link: UNAVAILABLE — {ipc.last_error}")
+        print(f"  browser link: UNAVAILABLE, {ipc.last_error}")
     for rule in rules:
         print(f"  * {rule.name:<14} {rule.type.value:<11} {rule.action.value:<20} "
               f"{rule.mode.value:<7} {rule.target}")

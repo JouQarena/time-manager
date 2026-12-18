@@ -1,4 +1,4 @@
-"""Presentation logic for the status surface — Qt-free and fully tested.
+"""Presentation logic for the status surface, Qt-free and fully tested.
 
 Everything the GUI (and `--status-json`) shows is computed here from an
 `AgentService.Snapshot`, so wording, colours and numbers can be unit-tested

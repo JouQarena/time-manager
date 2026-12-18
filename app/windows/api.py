@@ -1,7 +1,7 @@
 """Thin, defensive win32 wrappers.
 
 Every function here returns a safe default (None/False/0) instead of raising
-when win32 is unavailable or a call fails — the monitor must keep running even
+when win32 is unavailable or a call fails, the monitor must keep running even
 if one OS call misbehaves. Nothing in this module is imported at app start on
 non-Windows hosts (callers import it lazily).
 

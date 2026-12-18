@@ -7,7 +7,7 @@ The extension is untrusted input. Three invariants protect accounting:
    never used for counting (docs/PROTOCOL.md).
 2. **Liveness of the connection, not of each report.** A user can watch a
    single YouTube tab for an hour without the extension sending a second
-   `TAB_ACTIVITY` — that must keep counting. What proves the state is still
+   `TAB_ACTIVITY`: that must keep counting. What proves the state is still
    valid is the **heartbeat** (every 5 s): if heartbeats stop (service worker
    dead, browser suspended, extension reloaded), the whole browser's state
    expires after `stale_after` (15 s = three missed beats).

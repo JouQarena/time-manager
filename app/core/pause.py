@@ -1,4 +1,4 @@
-"""Pause controller — "stop counting for N minutes", without losing the plot.
+"""Pause controller: "stop counting for N minutes", without losing the plot.
 
 Rules of the feature (decided once, enforced everywhere):
 
@@ -11,7 +11,7 @@ Rules of the feature (decided once, enforced everywhere):
   to `clock_log` (start *and* end), and the tray/dashboard show the remaining
   minutes. There is no invisible "off" switch.
 * Enforcement state is *not* rewritten by a pause: when the pause ends, the
-  rules that were exceeded are still exceeded — nothing is granted retroactively.
+  rules that were exceeded are still exceeded, nothing is granted retroactively.
 
 The controller stores the *wall-clock* deadline (so it survives a restart) and
 recomputes the monotonic deadline on load; a wall-clock jump while paused can

@@ -1,4 +1,4 @@
-"""Process/window snapshots — the OS-independent shape of "what is running".
+"""Process/window snapshots: the OS-independent shape of "what is running".
 
 `SystemSnapshot` is the ONLY thing the rule engine, activity resolver and
 enforcement policy ever see about the machine. That keeps all of Phase 3's

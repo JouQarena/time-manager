@@ -1,4 +1,4 @@
-// Time Manager Companion — MV3 service worker.
+// Time Manager Companion: MV3 service worker.
 //
 // Responsibilities:
 //   1. keep one authenticated WebSocket to ws://127.0.0.1:<port>/ alive,
@@ -10,7 +10,7 @@
 // Since Chrome 116 (our minimum) activity on a WebSocket resets that timer, so
 // the 5 s HEARTBEAT below also serves as the keep-alive. If the worker is
 // evicted anyway (sleep, extension reload), the agent stops counting website
-// time after 15 s — failing closed, never inventing usage — until we reconnect
+// time after 15 s: failing closed, never inventing usage, until we reconnect
 // on the next tab event, alarm or browser restart.
 
 import {
@@ -364,8 +364,8 @@ function broadcastBadge() {
     chrome.action.setBadgeBackgroundColor({ color: blockedHere ? "#c0392b" : "#888888" });
     chrome.action.setTitle({
       title: state.status === "connected"
-        ? `Time Manager — connected to the agent (v${state.agentVersion})`
-        : `Time Manager — ${state.status}: ${state.lastError || "agent not reachable"}`,
+        ? `Time Manager: connected to the agent (v${state.agentVersion})`
+        : `Time Manager: ${state.status} (${state.lastError || "agent not reachable"})`,
     });
   } catch {
     /* action API unavailable in some contexts */
@@ -377,7 +377,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   chrome.alarms.create(STATE_ALARM, { periodInMinutes: 1 });
   ensureConnected(true);
   // Fresh install (not an update/reload): open the guide once. It is a local
-  // page inside the extension — no network, nothing fetched — and it tells the
+  // page inside the extension: no network, nothing fetched, and it tells the
   // user the one thing that is not obvious: the desktop app must be running
   // and the pairing token pasted before any website rule does anything.
   if (details && details.reason === "install") {

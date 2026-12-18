@@ -41,7 +41,7 @@ from app.core.types import Action, Mode, RuleType
 from app.i18n import tr
 
 #: (catalog key, payload token). The combo shows `tr(key)` and stores the
-#: token, so the logic never compares translated text — that comparison was
+#: token, so the logic never compares translated text, that comparison was
 #: the first thing Arabic would have broken.
 DAY_CHOICES: tuple[tuple[str, str], ...] = (
     ("schedule.every_day", "EVERYDAY"),
@@ -278,7 +278,7 @@ class RuleDialog(QDialog):
             self.type_combo.setCurrentIndex(index)
         # Website rules: show the normalized domain, not whatever was typed
         # (a pasted URL would teach the wrong shape; the domain is what
-        # actually matches — and the shortest form, e.g. reddit.com, is the
+        # actually matches: and the shortest form, e.g. reddit.com, is the
         # one that covers every subdomain).
         self.target.setText(rule.domain or rule.target)
         self.extra.setText(", ".join(rule.extra_executables))

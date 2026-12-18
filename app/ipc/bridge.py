@@ -1,4 +1,4 @@
-"""AgentBridge — glue between the IPC server, the database and the monitor.
+"""AgentBridge: glue between the IPC server, the database and the monitor.
 
 Everything the browser needs to know is derived here from the *same* data the
 enforcement engine uses (`enforcement_state`, `daily_usage`, rule schedules), so
@@ -10,7 +10,7 @@ the extension and the desktop can never disagree about what is blocked:
   pushes `BLOCK_DECISION` on every blocked/unblocked transition and a throttled
   `RULE_UPDATE` with fresh remaining seconds for the popup.
 * `browser_sink` is what `EnforcementExecutor` calls when a website rule
-  reaches ENFORCED — it returns True only if the message actually went out,
+  reaches ENFORCED: it returns True only if the message actually went out,
   which is what lands in the `enforcement_log` as EXECUTED vs DEFERRED.
 """
 
@@ -142,7 +142,7 @@ class AgentBridge:
         """`website_rules` for WELCOME/RULE_UPDATE (domain + numbers only).
 
         Deliberately minimal: no rule ids beyond what the UI needs, no
-        executable paths, no other rules — the extension only ever learns about
+        executable paths, no other rules, the extension only ever learns about
         the websites it must block. Extra keys are optional additions to v1
         (docs/PROTOCOL.md); `domain`/`blocked`/`remaining_seconds` are the
         contract the extension can rely on.
@@ -278,8 +278,7 @@ class AgentBridge:
 
         # Blocked/unblocked transitions are computed from rule status (which
         # already folds in the engine's ENFORCED verdict), so a transition is
-        # pushed on the tick it happens whether or not outcomes were handed in —
-        # including the midnight unblock, when nothing else has changed yet.
+        # pushed on the tick it happens whether or not outcomes were handed in,         # including the midnight unblock, when nothing else has changed yet.
         pushed_blocks = 0
         for rule in self.website_rules():
             if rule.domain is None:

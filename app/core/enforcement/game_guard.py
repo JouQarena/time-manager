@@ -2,8 +2,8 @@
 `in_game_session` / `detector_confident` inputs.
 
 THE fail-safe rule of this project lives here: if a detector cannot tell us
-something with full confidence — it raised, timed out, or reported
-`confidence < 1.0` — the answer is `(None, False)`, which makes the state
+something with full confidence: it raised, timed out, or reported
+`confidence < 1.0`: the answer is `(None, False)`, which makes the state
 machine WAIT for session end instead of terminating a match in progress.
 """
 

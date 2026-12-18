@@ -1,23 +1,23 @@
-"""Teamfight Tactics session detector — the shared-client problem, solved safely.
+"""Teamfight Tactics session detector: the shared-client problem, solved safely.
 
 TFT is a game mode *inside* the League client ecosystem. It has no process of
 its own:
 
 - the lobby/queue lives in `LeagueClientUx.exe` (same as League of Legends),
-- a live TFT match runs in `League of Legends.exe` — the exact same match
+- a live TFT match runs in `League of Legends.exe`, the exact same match
   process an LoL match uses.
 
 The spec's warning is therefore the core design constraint: detecting the
 League client (or even the match process) proves **nothing** about a TFT game
 being active. Worse, the match process is *shared*: when `League of
 Legends.exe` is running, it may be an LoL match, a TFT match, or the Training
-Range — and enforcing a TFT rule by closing that process could kill a
+Range: and enforcing a TFT rule by closing that process could kill a
 sibling LoL match. The detector is fail-safe in exactly that direction:
 
 | Observation | Verdict | Enforcement |
 | --- | --- | --- |
 | Match process running + live API says `gameMode` contains `tft` | in session, confidence 1.0 | WAIT |
-| Match process running, mode not verifiable (no API answer / other mode — could be an LoL match sharing the process) | in session, confidence 0.5 | WAIT (never kills the shared process) |
+| Match process running, mode not verifiable (no API answer / other mode, could be an LoL match sharing the process) | in session, confidence 0.5 | WAIT (never kills the shared process) |
 | Match process just exited (< `settle_seconds`) | unknown, confidence 0.0 | WAIT |
 | Client log shows a match-set-up phase (`InProgress`, `ReadyCheck`, `WaitingForStats`, ...) | in session, confidence 0.5 | WAIT |
 | Fresh game logs although the process is not visible | in session, confidence 0.5 | WAIT |
@@ -58,7 +58,7 @@ class TftDetector(GameSessionDetector):
 
     detector_id = "teamfight_tactics"
     display_name = "Teamfight Tactics"
-    # Same process family as League of Legends — routing sees both candidates
+    # Same process family as League of Legends, routing sees both candidates
     # and GameSessionGuard merges their verdicts fail-safe (see game_guard.py).
     known_executables = CLIENT_EXES + GAME_EXES
 
@@ -119,7 +119,7 @@ class TftDetector(GameSessionDetector):
         if not settled:
             return SessionVerdict(
                 in_session=True, confidence=0.0,
-                detail=(f"match process exited {since:.0f}s ago — waiting out the "
+                detail=(f"match process exited {since:.0f}s ago, waiting out the "
                         f"reconnect window ({self.settle_seconds:.0f}s)"),
             )
 
@@ -127,7 +127,7 @@ class TftDetector(GameSessionDetector):
         if session_phase:
             return SessionVerdict(
                 in_session=True, confidence=0.5,
-                detail=f"client phase {session_phase} — a match is being set up",
+                detail=f"client phase {session_phase}, a match is being set up",
             )
 
         if self._logs_fresh():
@@ -138,7 +138,7 @@ class TftDetector(GameSessionDetector):
 
         return SessionVerdict(
             in_session=False, confidence=1.0,
-            detail=f"client only — no match process for over {self.settle_seconds:.0f}s",
+            detail=f"client only: no match process for over {self.settle_seconds:.0f}s",
         )
 
     # ---------------------------------------------------------------- evidence

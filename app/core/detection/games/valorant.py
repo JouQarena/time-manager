@@ -1,4 +1,4 @@
-"""VALORANT session detector — the honest one-process problem.
+"""VALORANT session detector: the honest one-process problem.
 
 The question: *is a match running right now?* For VALORANT this is genuinely
 hard at user level, and pretending otherwise would be the one dishonest thing
@@ -9,27 +9,26 @@ in this project:
 menu, the range AND live matches. Unlike League of Legends there is no separate
 "match process appears, match is certain" signal. Riot's own client API can
 tell match state apart, but it is an authenticated private interface (dynamic
-port + token from the Riot client) — out of scope for local read-only
+port + token from the Riot client): out of scope for local read-only
 detection and documented as future work.
 
 So the verdict table trades decisiveness for safety:
 
 | Observation | Verdict | Enforcement |
 | --- | --- | --- |
-| `VALORANT-Win64-Shipping.exe` is running (menu, range or match — cannot tell) | in session, confidence 0.5 | WAIT (never kills a maybe-match) |
-| The game process just exited (< `settle_seconds`) — match end, crash or a menu-to-menu restart look identical | unknown, confidence 0.0 | WAIT |
+| `VALORANT-Win64-Shipping.exe` is running (menu, range or match, cannot tell) | in session, confidence 0.5 | WAIT (never kills a maybe-match) |
+| The game process just exited (< `settle_seconds`), match end, crash or a menu-to-menu restart look identical | unknown, confidence 0.0 | WAIT |
 | Match-shaped tokens still being written to `ShooterGame.log` although the process is not visible (stale process list) | in session, confidence 0.5 | WAIT |
 | Only the Riot Client is running, game process gone for >= `settle_seconds` | **not** in session, confidence 1.0 | enforce |
 | Nothing VALORANT/Riot-related is running | **not** in session, confidence 1.0 | enforce |
 
 Practical consequence (documented, honest): a `WAIT_FOR_SESSION_END` VALORANT
-rule enforces once the game is fully closed — not the moment a match ends —
-because match-end cannot be verified while the process lives on in the menu.
+rule enforces once the game is fully closed, not the moment a match ends, because match-end cannot be verified while the process lives on in the menu.
 Users who want the limit at match granularity keep the game closed between
 matches by design of their own rules (BLOCK/CLOSE act immediately instead).
 
 Vanguard (`vgc.exe`, `vgm.exe`, `vgtray.exe`) runs at boot whether or not
-VALORANT is played — it is never treated as game evidence.
+VALORANT is played: it is never treated as game evidence.
 `ShooterGame.log` (`%LOCALAPPDATA%\\VALORANT\\Saved\\Logs\\`) is scanned for
 tolerant match-lifecycle tokens; Riot does not document the format, so a hit
 is *corroboration only* and can delay enforcement, never cause it.
@@ -207,7 +206,7 @@ class ValorantDetector(GameSessionDetector):
         if game_running:
             self._last_game_seen = now
             detail = ("game process is running (menu, range and matches share one "
-                      "process — match state cannot be verified)")
+                      "process: match state cannot be verified)")
             if self._logs_fresh():
                 detail += " + match log tokens"
             return SessionVerdict(in_session=True, confidence=0.5, detail=detail)
@@ -220,7 +219,7 @@ class ValorantDetector(GameSessionDetector):
         if not settled:
             return SessionVerdict(
                 in_session=True, confidence=0.0,
-                detail=(f"game process exited {since:.0f}s ago — waiting out the "
+                detail=(f"game process exited {since:.0f}s ago, waiting out the "
                         f"reconnect window ({self.settle_seconds:.0f}s)"),
             )
 
@@ -232,7 +231,7 @@ class ValorantDetector(GameSessionDetector):
 
         return SessionVerdict(
             in_session=False, confidence=1.0,
-            detail=f"launcher only — game process gone for over {self.settle_seconds:.0f}s",
+            detail=f"launcher only: game process gone for over {self.settle_seconds:.0f}s",
         )
 
     # ---------------------------------------------------------------- evidence

@@ -3,7 +3,7 @@
 The tour never fakes a UI: it highlights real widgets of the live dashboard
 (`MainWindow` hands out the targets) and dims everything else with a
 semi-transparent layer, so what the user learns is exactly what they will see
-afterwards. Nothing here talks to the agent — it is pure presentation.
+afterwards. Nothing here talks to the agent, it is pure presentation.
 
 Layout is computed by hand because the overlay is painted on top of the
 window, and it mirrors itself under a right-to-left layout (Arabic): the
@@ -69,7 +69,7 @@ class TourOverlay(QWidget):
     """Full-window overlay: dims the app, spotlights one widget at a time.
 
     Signals:
-        finished(bool) — True when the user reached the last step, False when
+        finished(bool): True when the user reached the last step, False when
         they skipped (Esc / Skip). The caller uses it to stop offering the
         tour on first run.
     """
@@ -376,7 +376,7 @@ class TourOverlay(QWidget):
         super().keyPressEvent(event)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt naming
-        """Clicking the dimmed area advances — the spotlight itself stays
+        """Clicking the dimmed area advances: the spotlight itself stays
         click-through-able for the eye, but the tour owns the click."""
         if not self._hole.contains(event.position().toPoint()):
             self.next()

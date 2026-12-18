@@ -2,10 +2,10 @@
 
 Two layers, because neither alone is trustworthy:
 
-1. `GapDetector` — deterministic, tested: the monitor loop sees a monotonic
+1. `GapDetector`: deterministic, tested: the monitor loop sees a monotonic
    gap far bigger than its interval and concludes the machine was frozen
    (sleep, hibernate, or a fully blocked process). Works everywhere, no API.
-2. `install_win32_power_listener` — precise: a message-only window receives
+2. `install_win32_power_listener`: precise: a message-only window receives
    WM_POWERBROADCAST / PBT_APMSUSPEND|PBT_APMRESUMEAUTOMATIC, so we react the
    instant the machine wakes rather than on the next tick. Windows-only and
    unverifiable here; docs/PHASE3.md lists the manual check.

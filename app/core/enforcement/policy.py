@@ -2,12 +2,12 @@
 
 Two modes, one crisp distinction (documented in docs/PHASE3.md):
 
-NORMAL  — polite. Processes that were already running when the limit was
+NORMAL: polite. Processes that were already running when the limit was
           reached are *grandfathered* to the end of their run (we never yank
           an app out from under unsaved work at enforcement time); anything
           launched afterwards is closed on sight. CLOSE rules close
           immediately, that is what the user asked for.
-STRICT  — no grandfathering. Every matching process is closed, every tick,
+STRICT: no grandfathering. Every matching process is closed, every tick,
           for as long as the limit is exceeded.
 
 Hard safety rules that nothing can override:
@@ -165,7 +165,7 @@ class KillPolicy:
                     live.add(pid)
 
         # Only NORMAL + BLOCK has the notion of an exemption. CLOSE means
-        # close, and STRICT means no leniency — for those, any `grandfathered`
+        # close, and STRICT means no leniency, for those, any `grandfathered`
         # set a caller passes is ignored, so a stale exemption can never
         # protect a process it should not.
         exempting = rule.mode == Mode.NORMAL and action == "PREVENT_LAUNCH"

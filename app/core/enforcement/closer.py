@@ -1,7 +1,7 @@
 """Graceful-then-force process closing.
 
 Windows fact of life: `TerminateProcess` (and therefore `psutil.kill()`) is
-*not* graceful — the target gets no chance to save. The polite path is to post
+*not* graceful: the target gets no chance to save. The polite path is to post
 WM_CLOSE to its top-level windows (what clicking the X does), wait a grace
 period, and only then force-terminate.
 
@@ -142,7 +142,7 @@ class SystemProcessController:
 
     Second line of defence: even if a caller bypasses `KillPolicy`, this
     controller refuses system PIDs and itself. (On POSIX, signalling pid 0 or a
-    negative pid targets a whole process group — never acceptable here.)
+    negative pid targets a whole process group, never acceptable here.)
     """
 
     def __init__(self) -> None:

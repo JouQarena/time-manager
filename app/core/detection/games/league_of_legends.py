@@ -1,4 +1,4 @@
-"""League of Legends session detector — the fail-safe reference plugin.
+"""League of Legends session detector: the fail-safe reference plugin.
 
 The question it answers: *is a match running right now?* (i.e. would closing
 League of Legends interrupt a game the user is playing?)
@@ -8,7 +8,7 @@ Signals, strongest first:
 | Observation | Verdict | Enforcement |
 | --- | --- | --- |
 | `League of Legends.exe` is running (that process only exists during a match: loading screen, in game, or a reconnect attempt) | in session, confidence 1.0 | WAIT |
-| The match process just exited (within `settle_seconds`) — a reconnect or the post-match client hand-over looks exactly like this | unknown, confidence 0.0 | WAIT |
+| The match process just exited (within `settle_seconds`), a reconnect or the post-match client hand-over looks exactly like this | unknown, confidence 0.0 | WAIT |
 | Live Client Data API answers while no match process is visible (stale process list, a match we cannot see) | in session, confidence 0.5 | WAIT |
 | Client log says `ChampSelect` / `GameStart` / `InProgress` / `Reconnect`… (match is being set up; the game exe is not up yet) | in session, confidence 0.5 | WAIT |
 | Game logs are still being written although no match process is visible | in session, confidence 0.5 | WAIT |
@@ -17,7 +17,7 @@ Signals, strongest first:
 
 Only the last two rows let the engine act, and both require the match process to
 have been absent for a while. Everything the detector cannot verify becomes
-"unknown", and unknown always means *wait* — the state machine holds and
+"unknown", and unknown always means *wait*, the state machine holds and
 re-polls instead of terminating a match.
 
 Evidence from the Live Client Data API and the logs is used for *corroboration
@@ -108,7 +108,7 @@ class LeagueOfLegendsDetector(GameSessionDetector):
         if not settled:
             return SessionVerdict(
                 in_session=True, confidence=0.0,
-                detail=(f"match process exited {since:.0f}s ago — waiting out the "
+                detail=(f"match process exited {since:.0f}s ago, waiting out the "
                         f"reconnect window ({self.settle_seconds:.0f}s)"),
             )
 
@@ -124,7 +124,7 @@ class LeagueOfLegendsDetector(GameSessionDetector):
         if session_phase:
             return SessionVerdict(
                 in_session=True, confidence=0.5,
-                detail=f"client phase {session_phase} — match is being set up",
+                detail=f"client phase {session_phase}, match is being set up",
             )
 
         if self._logs_fresh():
@@ -135,7 +135,7 @@ class LeagueOfLegendsDetector(GameSessionDetector):
 
         return SessionVerdict(
             in_session=False, confidence=1.0,
-            detail=f"launcher only — no match process for over {self.settle_seconds:.0f}s",
+            detail=f"launcher only: no match process for over {self.settle_seconds:.0f}s",
         )
 
     # ---------------------------------------------------------------- evidence

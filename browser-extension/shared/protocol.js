@@ -1,4 +1,4 @@
-// Wire protocol v1 — MUST mirror app/ipc/protocol.py and docs/PROTOCOL.md.
+// Wire protocol v1: MUST mirror app/ipc/protocol.py and docs/PROTOCOL.md.
 //
 // The extension is the client side of a local-only WebSocket. Everything here
 // is deliberately defensive: malformed agent messages must never throw in the

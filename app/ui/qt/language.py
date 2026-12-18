@@ -4,8 +4,7 @@
 the language to `QApplication` (layout direction, font fallback, number
 locale) and emits a signal so every open window can re-label itself in place.
 
-Arabic is right-to-left, so switching must also flip the layout direction —
-`QApplication.setLayoutDirection(Qt.RightToLeft)` does that for the whole app,
+Arabic is right-to-left, so switching must also flip the layout direction, `QApplication.setLayoutDirection(Qt.RightToLeft)` does that for the whole app,
 including dialogs that are created later. Layouts built with `addLayout` get
 mirrored automatically; the one thing that does *not* mirror is the custom
 painted tour overlay, which asks `is_rtl()` for its own arrow placement.
@@ -41,7 +40,7 @@ log = logging.getLogger(__name__)
 
 #: Font families tried, in order, when the UI is Arabic. Every candidate has
 #: real Arabic coverage on at least one target OS, and Qt falls through the
-#: list per character — so a missing family degrades instead of drawing boxes.
+#: list per character, so a missing family degrades instead of drawing boxes.
 _ARABIC_FONTS = ["Segoe UI", "Noto Sans Arabic", "Noto Naskh Arabic", "Tahoma",
                  "Arial", "DejaVu Sans"]
 _LATIN_FONTS = ["Segoe UI", "system-ui", "sans-serif"]

@@ -98,7 +98,7 @@ class TrayController:
         self.window.activateWindow()
 
     def show_guide(self) -> None:
-        """Run the guided tour (opening the dashboard first — the tour dims it)."""
+        """Run the guided tour (opening the dashboard first, the tour dims it)."""
         self.show_window()
         self.window.start_tour()
 

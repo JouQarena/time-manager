@@ -1,6 +1,6 @@
 """GUI entry point: builds the QApplication, starts the agent, shows the window.
 
-Also hosts `render_screenshots()` — used by `--gui-shot` and the Qt test suite
+Also hosts `render_screenshots()`: used by `--gui-shot` and the Qt test suite
 to render the real widgets offscreen into PNGs, so the dashboards in the docs
 are produced by the shipping code rather than by hand.
 """
@@ -44,7 +44,7 @@ def wants_first_run_tour(service: AgentService) -> bool:
     """True until the user has seen the guided tour through to the end.
 
     Stored as a plain setting so it survives reinstalls of the app folder but
-    not a fresh profile — a new user gets the tour, everyone else never sees
+    not a fresh profile: a new user gets the tour, everyone else never sees
     it unless they ask for it (Guide button / tray menu).
     """
     try:
@@ -165,7 +165,7 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
 
     # The extension Help dialog behind the Browser extension panel's Help
     # button: the folder and the token are masked here (the token is a
-    # machine secret — a screenshot must never carry a usable one).
+    # machine secret: a screenshot must never carry a usable one).
     help_dialog = ExtensionHelpDialog(service, parent=window)
     help_dialog.resize(620, 560)
     help_dialog.show()

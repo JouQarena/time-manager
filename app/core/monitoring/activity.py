@@ -7,7 +7,7 @@ Counting decisions made here (all documented + tested):
   matches count immediately.
 * **A short grace after losing focus** keeps rapid alt-tabbing from creating
   accounting holes (and matches how people use a browser+app pair).
-* **STRICT mode does not change what counts** — it changes how hard
+* **STRICT mode does not change what counts**, it changes how hard
   enforcement hits (see policy.py). One knob, one meaning.
 * **Idle gate (opt-in, default off):** after `idle_grace_seconds` without user
   input nothing is counted, so a paused movie or a coffee break is not billed

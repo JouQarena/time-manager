@@ -3,8 +3,8 @@
 Two adapters, both behind small protocols so the whole enforcement path is
 testable without touching a real desktop:
 
-* `Notifier`      — warnings/limit notifications (Phase 7 wires the tray).
-* `EnforcementExecutor` — turns `RuleOutcome`s + a snapshot into concrete
+* `Notifier`: warnings/limit notifications (Phase 7 wires the tray).
+* `EnforcementExecutor`: turns `RuleOutcome`s + a snapshot into concrete
   actions: notifications, process closes (via `KillPolicy` + `ProcessCloser`),
   and website blocks pushed to connected browsers (Phase 4). With no browser
   connected the block is recorded as DEFERRED, so nothing silently pretends to
@@ -112,7 +112,7 @@ class EnforcementExecutor:
         action = decision.action_to_execute
 
         if self.pause_provider is not None and self.pause_provider(rule):
-            # Paused: counting already stopped, so do not close or block either —
+            # Paused: counting already stopped, so do not close or block either,
             # but say so in the audit trail (once) instead of silently skipping.
             records.append(self._log_once(
                 rule, day, action, "SKIPPED", "paused by the user",
@@ -157,7 +157,7 @@ class EnforcementExecutor:
         assert rule.id is not None
         matched = snapshot.matched_pids(rule.executables)
         if not matched:
-            # Limit is exceeded but the target is not running — nothing to do.
+            # Limit is exceeded but the target is not running, nothing to do.
             # (STRICT rules act again the moment it reappears.) Logged once per
             # enforcement episode, not once per tick.
             return [self._log_once(
@@ -166,7 +166,7 @@ class EnforcementExecutor:
 
         # Grandfathering is a NORMAL/BLOCK idea only: "leave the instance the
         # user already had open alone, but allow no new launches". CLOSE means
-        # close, and STRICT means no leniency — both act on every match.
+        # close, and STRICT means no leniency, both act on every match.
         exempting = rule.mode == Mode.NORMAL and action == "PREVENT_LAUNCH"
         store = GrandpaStore(self._db, day)
         if exempting:

@@ -1,4 +1,4 @@
-"""Time Manager desktop agent — entry point (Phase 1: CLI foundation).
+"""Time Manager desktop agent: entry point (Phase 1: CLI foundation).
 
 GUI/tray/monitor loop arrive in Phases 3-4. Today this verifies the
 foundation end to end: config -> database -> rules -> recovery.
@@ -61,7 +61,7 @@ def cmd_status(db_path: str | None) -> int:
     try:
         today = local_day_str()
         rules = db.list_rules()
-        print(f"Time Manager v{__version__} — {today} — {len(rules)} rule(s)")
+        print(f"Time Manager v{__version__}: {today}: {len(rules)} rule(s)")
         if not rules:
             print("  (no rules yet; use --add-sample to try the demo rules)")
             return 0
@@ -104,7 +104,7 @@ def cmd_security(db_path: str | None) -> int:
     try:
         rules = db.list_rules()
         strict = [r for r in rules if r.mode == Mode.STRICT and r.enabled]
-        print(f"Time Manager v{__version__} — anti-bypass status")
+        print(f"Time Manager v{__version__}, anti-bypass status")
         print(f"  strict rules armed : {len(strict)}"
               + (f" ({', '.join(r.name for r in strict)})" if strict else ""))
 
@@ -125,7 +125,7 @@ def cmd_security(db_path: str | None) -> int:
 
         regressed = floor.check_clock_regression()
         if regressed:
-            print(f"  !! clock is {regressed:.0f}s BEHIND the last agent run — check for tampering")
+            print(f"  !! clock is {regressed:.0f}s BEHIND the last agent run, check for tampering")
 
         unclean = LifecycleAudit(db, SystemClock()).detect_unclean_stop()
         if unclean:
@@ -236,7 +236,7 @@ def cmd_show_extension_path() -> int:
     path = extension_dir()
     print(f"Browser extension folder: {path}")
     if not (path / "manifest.json").is_file():
-        print("  !! manifest.json not found — this build is missing its extension data.")
+        print("  !! manifest.json not found, this build is missing its extension data.")
         return 1
     print("Install it in Chrome/Edge:")
     print("  1. Open chrome://extensions (or edge://extensions)")
@@ -311,7 +311,7 @@ def cmd_status_json(db_path: str | None, *, include_history: bool = True) -> int
     note = f"another instance is running (pid {holder}); read-only view" if holder else ""
 
     # Read-only: never take the profile lock and never claim the browser port
-    # that the live agent owns — this command must be safe to run at any time.
+    # that the live agent owns: this command must be safe to run at any time.
     service = AgentService(db_path, concurrency_guard=False, bind_ipc=not holder,
                            read_only_note=note)
     payload: dict

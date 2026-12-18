@@ -1,7 +1,7 @@
 """Rule engine: one tick = track every rule, evaluate limits, persist states.
 
 Pure orchestration over Tracker + enforcement state machine + Database.
-No threads, no Win32, no network — the Phase 3 monitor loop will call `tick()`
+No threads, no Win32, no network, the Phase 3 monitor loop will call `tick()`
 every `monitoring_interval` with live activity flags (foreground exe matches,
 extension tab states, game-detector verdicts).
 

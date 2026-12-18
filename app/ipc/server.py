@@ -1,13 +1,13 @@
 """Authenticated loopback WebSocket server (the extension's only door).
 
-Binding: `127.0.0.1` only — never `0.0.0.0`, so nothing on the LAN can reach it.
+Binding: `127.0.0.1` only, never `0.0.0.0`, so nothing on the LAN can reach it.
 Auth: the extension must send `HELLO` with the machine's 64-hex token within
 5 seconds (constant-time compare); everything else closes the socket.
 
 Compatibility: written against the modern `websockets.asyncio.server` API and
 falls back to the legacy `websockets.serve` signature used by websockets 13.x
 (the version pinned in requirements.txt), so either major version works. If
-websockets is missing entirely the agent still runs — it just reports that the
+websockets is missing entirely the agent still runs, it just reports that the
 browser link is unavailable instead of crashing the monitor.
 
 Threading: `start()` runs the event loop in a daemon thread so the synchronous
@@ -50,7 +50,7 @@ CLOSE_STALE = 4002
 
 
 def websockets_available() -> tuple[bool, str]:
-    """(available, detail) — never raises."""
+    """(available, detail), never raises."""
     try:
         import websockets
 
@@ -66,7 +66,7 @@ def _serve_factory():
     implementation); anything older only has the legacy `websockets.serve`,
     whose handler signature is `handler(ws, path)`. The import is explicit
     because `websockets.asyncio` is only bound as an attribute of the package
-    once something actually imports it — probing for the attribute would
+    once something actually imports it: probing for the attribute would
     silently pick the legacy path on the first server of a process.
     """
     import websockets
@@ -215,7 +215,7 @@ class IpcServer:
             )
         except OSError as exc:
             self.last_error = f"{exc}"
-            log.error("Cannot bind %s:%s (%s) — browser link disabled.",
+            log.error("Cannot bind %s:%s (%s), browser link disabled.",
                       self.host, self.port, exc)
             self.bound_port = None
             self._ready.set()

@@ -27,7 +27,7 @@ IPC_DEFAULT_PORT = 17846
 def app_dir() -> Path:
     if os.name == "nt":
         # `os.environ.get(..., default)` would evaluate Path.home() even when
-        # APPDATA is set — pointless, and it can raise on a profile with no
+        # APPDATA is set: pointless, and it can raise on a profile with no
         # resolvable home directory.
         appdata = os.environ.get("APPDATA")
         base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
@@ -75,7 +75,7 @@ class AppSettings:
     def validate(self) -> None:
         if not 0.25 <= self.monitoring_interval <= 60:
             raise ValueError("monitoring_interval must be 0.25..60 seconds.")
-        # ipc_port 0 = "OS, pick a free port" — for the demo and the tests,
+        # ipc_port 0 = "OS, pick a free port", for the demo and the tests,
         # so they never fight a real agent for 17846 (found when the first
         # Windows machine ran pytest while its own agent was running).
         if self.theme not in ("system", "light", "dark"):

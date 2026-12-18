@@ -4,9 +4,9 @@ machine with a fake clock.
     python -m app.main --simulate            # 40 simulated minutes
     python -m app.main --simulate 20 --tick 5
 
-It exercises the real objects — Database, Tracker, RuleEngine, ActivityResolver,
+It exercises the real objects: Database, Tracker, RuleEngine, ActivityResolver,
 GameSessionGuard, KillPolicy, ProcessCloser, EnforcementExecutor, MonitorLoop
-and the Phase 4 AgentBridge — replacing only the clock, the process table, the
+and the Phase 4 AgentBridge: replacing only the clock, the process table, the
 OS close calls, and the browser extension (a simulated one feeds tab activity
 and heartbeats exactly like the MV3 service worker does). The output doubles as
 the end-to-end acceptance demo; tests/test_simulate.py asserts on the same run.
@@ -280,7 +280,7 @@ def run_simulation(
 def _print_report(db, loop, notifier, tracker, ids, lines, minutes, tick_seconds, events,
                   extension=None) -> None:
     print(f"Simulated {minutes} min at {tick_seconds}s ticks "
-          f"({len(lines)} rule-observations) — real Phase 3 code, fake machine.\n")
+          f"({len(lines)} rule-observations): real Phase 3 code, fake machine.\n")
     print(f"  {'time':<7}{'rule':<10}{'used':>7}  {'state':<24}{'action':<22}why")
     print("  " + "-" * 118)
     last_seen: dict[str, tuple[str, str, str]] = {}

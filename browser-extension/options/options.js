@@ -23,12 +23,12 @@ function renderStatus(status) {
   elements.status.textContent = {
     connected: "connected",
     connecting: "connecting…",
-    disconnected: "not reachable — is the agent running?",
+    disconnected: "not reachable, is the agent running?",
     disabled: "turned off",
     error: status.lastError || "error",
   }[status.status] || status.status;
-  elements.agent.textContent = status.agentVersion || "—";
-  elements.browserId.textContent = status.browserId || "—";
+  elements.agent.textContent = status.agentVersion || ", ";
+  elements.browserId.textContent = status.browserId || ", ";
   elements.messages.textContent =
     `${status.sentCount ?? 0} sent / ${status.receivedCount ?? 0} received`;
 }
@@ -70,7 +70,7 @@ document.getElementById("save").addEventListener("click", async () => {
     port,
     enabled: elements.enabled.checked,
   });
-  setMessage("Saved — connecting…");
+  setMessage("Saved: connecting…");
   chrome.runtime.sendMessage({ type: "RECONNECT" });
   setTimeout(() => {
     chrome.runtime.sendMessage({ type: "GET_STATUS" }, (status) => {
@@ -80,7 +80,7 @@ document.getElementById("save").addEventListener("click", async () => {
       } else if (status && status.status === "error") {
         setMessage(status.lastError || "Could not connect.", "bad");
       } else {
-        setMessage("Still connecting — check that the agent is running.", "bad");
+        setMessage("Still connecting: check that the agent is running.", "bad");
       }
     });
   }, 1200);

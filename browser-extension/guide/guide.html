@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Time Manager Companion — Guide</title>
+  <title>Time Manager Companion: Guide</title>
   <link rel="stylesheet" href="../options/options.css" />
   <style>
     /* Guide-only bits; the shared options stylesheet supplies the rest. */
@@ -64,7 +64,7 @@
     <section>
       <h2>What it does</h2>
       <ul>
-        <li><strong>Reports the active tab's domain</strong> — and only while the
+        <li><strong>Reports the active tab's domain</strong>, and only while the
           browser window is focused, so background tabs and minimised windows
           never count against you.</li>
         <li><strong>Shows the block page</strong> locally in the tab when a
@@ -79,14 +79,14 @@
     <section>
       <h2>What it never does</h2>
       <ul class="muted">
-        <li>It never sends URLs, page titles, search terms or page content — only
+        <li>It never sends URLs, page titles, search terms or page content, only
           the <em>domain</em> (for example <span class="mono">youtube.com</span>).</li>
         <li>It talks only to <span class="mono">127.0.0.1</span> on this computer.
           There is no server, no account, no telemetry.</li>
         <li>It cannot block anything by itself: the desktop agent decides, the
           extension renders. If the agent is not running, nothing is counted and
           nothing is blocked.</li>
-        <li>Timestamps from the browser are never used for accounting — the
+        <li>Timestamps from the browser are never used for accounting, the
           agent stamps everything with its own clock.</li>
       </ul>
     </section>
@@ -96,8 +96,7 @@
       <ol class="steps">
         <li>
           <strong>Start the desktop app.</strong> Run
-          <span class="mono">TimeManagerTray.exe</span> and leave it running —
-          the extension needs a live agent.
+          <span class="mono">TimeManagerTray.exe</span> and leave it running. The extension needs a live agent.
         </li>
         <li>
           <strong>Copy the pairing token.</strong> In the app open
@@ -138,7 +137,7 @@
       <h2>When time stops counting</h2>
       <ul class="muted">
         <li>The tab is in the background, the window is minimised, or another
-          application has focus — none of these count.</li>
+          application has focus: none of these count.</li>
         <li>Chrome may suspend the extension's worker after idling or sleeping.
           Time Manager then stops counting website time (it never invents usage)
           and reconnects on your next tab change, browser restart or within a
@@ -154,12 +153,11 @@
       <table>
         <tr><th>Symptom</th><th>What to do</th></tr>
         <tr>
-          <td>Badge always shows “!”, settings say <em>not reachable — is the
+          <td>Badge always shows “!”, settings say <em>not reachable, is the
               agent running?</em></td>
           <td>Start <span class="mono">TimeManagerTray.exe</span>. If it is
               already running, compare <em>Agent port</em> here with
-              <em>Settings ▸ Browser extension ▸ Agent port</em> in the app —
-              they must match (default <span class="mono">17846</span>).</td>
+              <em>Settings ▸ Browser extension ▸ Agent port</em> in the app, and they must match (default <span class="mono">17846</span>).</td>
         </tr>
         <tr>
           <td>Settings say <em>AUTH_FAILED</em></td>
@@ -168,7 +166,7 @@
         </tr>
         <tr>
           <td><em>Agent did not reply to HELLO</em></td>
-          <td>Something answered on that port but was not Time Manager — most
+          <td>Something answered on that port but was not Time Manager, most
               often a port clash. Change the agent port in the app, then use the
               same number here.</td>
         </tr>
@@ -202,7 +200,7 @@
         <li><strong>Update:</strong> after updating the desktop app, open
           <span class="mono">chrome://extensions</span> and press
           <strong>Reload</strong> on the Time Manager card. Your token stays
-          valid — no re-pairing.</li>
+          valid: no re-pairing.</li>
         <li><strong>Uninstall:</strong> <span class="mono">chrome://extensions</span>
           → <strong>Remove</strong>. Website rules stay in the app's database;
           they simply stop being enforced without the extension.</li>

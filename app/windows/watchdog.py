@@ -5,11 +5,11 @@ STRICT rules exist, killing the agent must not silently end enforcement.
 
 How it stays honest and simple:
 - The task is a plain, user-scope scheduled task named "Time Manager Watchdog"
-  — visible in Task Scheduler, deletable there, never hidden.
+: visible in Task Scheduler, deletable there, never hidden.
 - It runs the agent's normal `--monitor` entry point once a minute. If the
   agent is alive, the new instance hits the single-instance lock and exits
   with code 3 within moments; if the agent is gone, the new instance takes
-  over the profile. No second code path, no duplicated logic — the watchdog
+  over the profile. No second code path, no duplicated logic, the watchdog
   *is* the normal startup path, invoked once a minute.
 - No administrator rights are required: the task is created under the current
   user via the standard `schtasks.exe` CLI.

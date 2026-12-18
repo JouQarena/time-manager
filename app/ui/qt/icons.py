@@ -1,4 +1,4 @@
-"""Tray/app icons drawn with QPainter — no binary assets to ship or trust."""
+"""Tray/app icons drawn with QPainter: no binary assets to ship or trust."""
 
 from __future__ import annotations
 

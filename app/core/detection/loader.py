@@ -1,8 +1,7 @@
 """Detector plugin loading: built-ins plus optional drop-in plugins.
 
 Built-in detectors live in `app/core/detection/games/`. Users (and the future
-"bring your own game" feature) can drop a `*.py` file into a plugin directory —
-`<profile>/detectors` by default, or whatever `detector_plugins_dir` says.
+"bring your own game" feature) can drop a `*.py` file into a plugin directory, `<profile>/detectors` by default, or whatever `detector_plugins_dir` says.
 
 A plugin file exposes a detector in any of three ways (checked in order):
 
@@ -73,7 +72,7 @@ def _smoke_probe(detector: GameSessionDetector) -> str | None:
 
     Catches the common plugin mistakes early (attribute errors in `probe`, a
     detector that needs signals it cannot build) instead of at the first real
-    game — where the cost of a wrong answer is a killed match.
+    game: where the cost of a wrong answer is a killed match.
     """
     empty = SessionProbe(running_exes=frozenset(), foreground_exe=None, hints={})
     try:
@@ -261,7 +260,7 @@ def _builtin_with(**kw) -> list[GameSessionDetector]:
 
     Phase 8: all four games ship wired. League of Legends and Teamfight
     Tactics share the Riot signal providers (one Live Client API client, one
-    log watcher — they are cached and read-only, so sharing costs nothing);
+    log watcher: they are cached and read-only, so sharing costs nothing);
     VALORANT and R.E.P.O. get their own log watchers pointed at their games'
     log folders.
     """

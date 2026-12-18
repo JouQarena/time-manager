@@ -112,7 +112,7 @@ class RuleCard(QFrame):
         outer.addWidget(self.footnote)
 
         self.edit_button.clicked.connect(lambda: self.edit_requested.emit(self.rule_id))
-        # The label is translated, so the *state* decides the next action —
+        # The label is translated, so the *state* decides the next action:
         # comparing button text to "Disable" would break in any other language.
         self.toggle_button.clicked.connect(
             lambda: self.toggle_requested.emit(self.rule_id, not self._enabled)
@@ -264,7 +264,7 @@ class EmptyState(QFrame):
         self.body_label = label(text, "CardSub", wrap=True)
         self.body_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.body_label)
-        self.action_button = QPushButton(action_text or "—")
+        self.action_button = QPushButton(action_text or ", ")
         self.action_button.setVisible(bool(action_text))
         row = QHBoxLayout()
         row.addStretch(1)
@@ -275,5 +275,5 @@ class EmptyState(QFrame):
     def set_texts(self, text: str, action_text: str) -> None:
         """Re-apply the wording after a language switch."""
         self.body_label.setText(text)
-        self.action_button.setText(action_text or "—")
+        self.action_button.setText(action_text or ", ")
         self.action_button.setVisible(bool(action_text))

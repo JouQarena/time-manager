@@ -1,4 +1,4 @@
-"""`python -m app.main --ipc-selftest` — end-to-end proof of the browser link.
+"""`python -m app.main --ipc-selftest`, end-to-end proof of the browser link.
 
 Starts the real IPC server on an ephemeral port against a temporary database,
 then talks to it with a real WebSocket client over the real loopback socket:
@@ -297,7 +297,7 @@ async def _run(tmpdir: Path, token: str, verbose: bool = True,
 
     ok = all(step.ok for step in steps)
     if verbose:
-        print("IPC selftest — real WebSocket over 127.0.0.1, fake desktop.\n")
+        print("IPC selftest: real WebSocket over 127.0.0.1, fake desktop.\n")
         for step in steps:
             print(step.render())
         print("\nWire transcript:")

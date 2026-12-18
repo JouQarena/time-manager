@@ -6,7 +6,7 @@ the profile at a time. The lock is a tiny file holding the owner PID:
 * created atomically (`O_CREAT|O_EXCL`) so two racing starts cannot both win,
 * stale locks (owner crashed) are detected by checking whether that PID is
   still alive and taken over,
-* the lock is advisory only — it protects the *profile*, not the data file
+* the lock is advisory only: it protects the *profile*, not the data file
   (SQLite/WAL handles concurrent readers on its own).
 """
 

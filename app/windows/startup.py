@@ -32,10 +32,10 @@ def launch_command(*, gui: bool = False) -> str:
     """Command line that (re)starts the agent.
 
     gui=False (default): the head-less monitor loop. The watchdog task uses
-    this — on a windowed (PyInstaller) build it produces no console flash
+    this: on a windowed (PyInstaller) build it produces no console flash
     every minute, and a windowed build logs to the profile's `logs/` folder.
     gui=True: the desktop app (tray + dashboard, which runs the monitor
-    thread) — autostart uses this so logging in restores the tray.
+    thread): autostart uses this so logging in restores the tray.
 
     Frozen builds use the running executable itself; source builds use
     `python -m app.main`.

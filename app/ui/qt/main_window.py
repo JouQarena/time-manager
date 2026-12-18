@@ -52,7 +52,7 @@ class MainWindow(QMainWindow):
     honest (it shows what the agent really did) and testable.
 
     Widgets that carry *static* text keep their handles so `retranslate_ui()`
-    can re-label the whole window in place when the language changes — no
+    can re-label the whole window in place when the language changes, no
     restart, no window rebuild. Anything computed per tick comes from
     `app.ui.viewmodel`, which reads the catalog itself.
     """
@@ -367,7 +367,7 @@ class MainWindow(QMainWindow):
 
     @property
     def cards(self) -> dict[int, RuleCard]:
-        """Rule cards by rule id — a copy, so callers cannot corrupt the view."""
+        """Rule cards by rule id: a copy, so callers cannot corrupt the view."""
         return dict(self._cards)
 
     def _sync_cards(self, rows) -> None:

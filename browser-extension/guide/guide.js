@@ -1,6 +1,6 @@
 // Guide page behaviour: show the live link state and provide the two actions
 // a reader needs while following the steps. Nothing here is required for the
-// guide to be readable — with no service worker the status pill simply stays
+// guide to be readable: with no service worker the status pill simply stays
 // at "not reachable", and the instructions still apply.
 
 const state = {
@@ -10,7 +10,7 @@ const state = {
 
 function render(status) {
   if (!status || !status.status) {
-    describe("bad", "Not reachable — is the desktop app running?");
+    describe("bad", "Not reachable, is the desktop app running?");
     return;
   }
   switch (status.status) {
@@ -27,7 +27,7 @@ function render(status) {
       describe("bad", status.lastError || "Error talking to the desktop app");
       break;
     default:
-      describe("bad", "Not reachable — is the desktop app running?");
+      describe("bad", "Not reachable, is the desktop app running?");
   }
 }
 
@@ -69,7 +69,7 @@ for (const id of ["open-options", "open-options-2"]) {
 document.getElementById("reconnect-link").addEventListener("click", (event) => {
   event.preventDefault();
   if (!globalThis.chrome || !chrome.runtime || !chrome.runtime.sendMessage) {
-    describe("bad", "Not reachable — is the desktop app running?");
+    describe("bad", "Not reachable, is the desktop app running?");
     return;
   }
   describe("", "Reconnecting…");

@@ -4,12 +4,12 @@ Everything here is *optional evidence*. Each provider degrades to `None`
 ("signal unavailable") instead of raising, because a detector that dies is a
 detector that stops protecting a match. None of this leaves the machine:
 
-* `LiveClientApi` — Riot's own Live Client Data API on `https://127.0.0.1:2999`
+* `LiveClientApi`: Riot's own Live Client Data API on `https://127.0.0.1:2999`
   (self-signed certificate, live matches only, read-only).
-* `GameLogWatcher` — freshness of the newest `Logs/GameLogs/*.log` file. Only
+* `GameLogWatcher`: freshness of the newest `Logs/GameLogs/*.log` file. Only
   the *match* log counts: the client log is written continuously, in the lobby
   as well, so it is not evidence of a game in progress.
-* `ClientPhaseReader` — the last `GameFlowPhase`-ish token in the League client
+* `ClientPhaseReader`: the last `GameFlowPhase`-ish token in the League client
   log tail, so a match that is loading (game exe not up yet) still reads as
   "in session, low confidence" -> WAIT.
 """
@@ -76,7 +76,7 @@ class LiveClientApi:
     The API only answers while a match is live, uses a self-signed certificate
     and is bound to loopback. Answers are cached for a couple of seconds so the
     monitoring loop never blocks on it more than once per interval, and every
-    failure is `None` — never an exception.
+    failure is `None`: never an exception.
     """
 
     def __init__(
@@ -159,7 +159,7 @@ class GameLogWatcher:
     """Is the *match* still writing its log? (lobby = quiet, match = noisy)
 
     Only files under a `GameLogs` directory count. The League client log sits
-    one level up and is written all the time — treating it as evidence would
+    one level up and is written all the time, treating it as evidence would
     make a WAIT rule wait forever in the lobby.
     """
 

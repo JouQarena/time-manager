@@ -1,4 +1,4 @@
-"""Usage floors — erasing database rows cannot buy free time.
+"""Usage floors: erasing database rows cannot buy free time.
 
 Bypass vector this closes (spec §15/§25): the user stops the agent, edits or
 deletes `daily_usage` rows (or the whole database file), restarts, and the
@@ -6,7 +6,7 @@ STRICT rule's day looks fresh again.
 
 Defence: while the agent runs, it remembers the *highest* usage it has seen
 for each rule for the current local day, in a small JSON file that lives next
-to the config — **outside** the database. Deleting/rolling back the DB cannot
+to the config: **outside** the database. Deleting/rolling back the DB cannot
 touch it. Limits for STRICT rules are then evaluated against
 `max(stored_usage, floor)`:
 
@@ -17,7 +17,7 @@ touch it. Limits for STRICT rules are then evaluated against
 Deliberate scope:
 - Floors apply to **STRICT rules only**. NORMAL rules are lenient by design;
   re-arming them after a DB edit is the user's own choice.
-- Floors cannot resurrect *deleted rules* — a rule that no longer exists has
+- Floors cannot resurrect *deleted rules*, a rule that no longer exists has
   nothing to enforce. Creating rules is a visible action; that is enough.
 - The floor file is per-day; midnight resets it exactly like `daily_usage`.
 - The file also stores the wall time the agent was last seen alive, which the
@@ -52,7 +52,7 @@ def floor_path_for(db_path: str | Path) -> Path:
     """Sibling of the database file (`timemanager.db` -> `timemanager.floor.json`).
 
     Keyed to the DB (not a global profile dir) so second profiles and the
-    simulator never see each other's floors — while still living OUTSIDE the
+    simulator never see each other's floors, while still living OUTSIDE the
     database file, which is the whole point: rewriting `daily_usage` rows
     cannot touch it.
     """
