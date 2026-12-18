@@ -273,6 +273,24 @@ QLabel#Banner {{
     border-radius: {card}px; padding: 8px 12px; color: {t.banner_text};
 }}
 QLabel#CardTitle {{ font-size: 15px; font-weight: 600; }}
+QLabel#TileValue {{ font-size: 22px; font-weight: 600; }}
+QLabel#Glyph {{
+    background: {t.surface_alt}; border: {border}px solid {t.line};
+    border-radius: {max(4, control // 2)}px; font-weight: 600; color: {t.text_dim};
+}}
+QFrame#Tile {{
+    background: {t.surface}; border: {border}px solid {t.line};
+    border-radius: {card}px;
+}}
+QFrame#Sidebar {{ background: {t.surface}; border: 0; }}
+QPushButton#Nav {{
+    background: transparent; border: 0; border-radius: {control}px;
+    padding: 9px 12px; text-align: left; color: {t.text_dim}; font-size: 13px;
+}}
+QPushButton#Nav:hover {{ background: {t.surface_alt}; color: {t.text}; }}
+QPushButton#Nav:checked {{
+    background: {t.surface_alt}; color: {t.accent}; font-weight: 600;
+}}
 QLabel#CardSub {{ color: {t.text_dim}; font-size: 11.5px; }}
 QLabel#CardUsed {{ font-size: 15px; font-weight: 600; }}
 QLabel#SecurityLine {{ font-size: 13px; }}

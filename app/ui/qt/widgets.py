@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -57,8 +58,41 @@ class Chip(QLabel):
         self.set_role(role)
 
 
+class Glyph(QLabel):
+    """The square on the left of a rule row: the app's own icon when there is
+    one, the rule's initial when there is not.
+
+    Nothing is fetched or invented here: a caller that has a real icon sets it
+    with `set_pixmap`, and the initial is the honest fallback (an initials
+    avatar, never a stand-in brand mark).
+    """
+
+    SIZE = 34
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__()
+        self.setObjectName("Glyph")
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setAlignment(Qt.AlignCenter)
+        self.set_initial(text)
+
+    def set_initial(self, text: str) -> None:
+        letter = (text or "?").strip()[:1].upper()
+        self.setPixmap(QPixmap())
+        self.setText(letter or "?")
+
+    def set_pixmap(self, pixmap: QPixmap) -> None:
+        self.setText("")
+        self.setPixmap(pixmap.scaled(self.SIZE, self.SIZE, Qt.KeepAspectRatio,
+                                     Qt.SmoothTransformation))
+
+
 class RuleCard(QFrame):
-    """One rule: title, subtitle, usage numbers, progress bar, quick actions."""
+    """One rule, as the dashboard lists it.
+
+    Title is what is actually limited (a domain or an executable), the rule's
+    own name and settings sit under it, then the bar with its percentage.
+    """
 
     toggle_requested = Signal(int, bool)
     edit_requested = Signal(int)
@@ -69,13 +103,19 @@ class RuleCard(QFrame):
         self.rule_id = row.rule_id
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
 
-        outer = QVBoxLayout(self)
+        outer = QHBoxLayout(self)
         outer.setContentsMargins(14, 12, 14, 12)
-        outer.setSpacing(8)
+        outer.setSpacing(12)
+
+        self.glyph = Glyph(row.title or row.name)
+        outer.addWidget(self.glyph, 0, Qt.AlignTop)
+
+        body = QVBoxLayout()
+        body.setSpacing(6)
 
         header = QHBoxLayout()
         header.setSpacing(10)
-        self.title = label(row.name, "CardTitle")
+        self.title = label(row.title or row.name, "CardTitle")
         header.addWidget(self.title)
         self.state_chip = Chip(row.state_text, row.state_role)
         header.addWidget(self.state_chip)
@@ -89,27 +129,31 @@ class RuleCard(QFrame):
         self.toggle_button.setObjectName("Ghost")
         header.addWidget(self.edit_button)
         header.addWidget(self.toggle_button)
-        outer.addLayout(header)
+        body.addLayout(header)
 
         self.subtitle = label(row.subtitle, "CardSub")
-        outer.addWidget(self.subtitle)
-
-        usage = QHBoxLayout()
-        self.used = label(f"{row.used_text} / {row.limit_text}", "CardUsed")
-        usage.addWidget(self.used)
-        usage.addStretch(1)
-        self.remaining = label(row.remaining_text, "CardSub")
-        usage.addWidget(self.remaining)
-        outer.addLayout(usage)
+        body.addWidget(self.subtitle)
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(8)
-        outer.addWidget(self.progress)
+        body.addWidget(self.progress)
+
+        usage = QHBoxLayout()
+        self.percent = label("0%", "CardSub")
+        usage.addWidget(self.percent)
+        usage.addStretch(1)
+        self.used = label(f"{row.used_text} / {row.limit_text}", "CardUsed")
+        usage.addWidget(self.used)
+        usage.addSpacing(10)
+        self.remaining = label(row.remaining_text, "CardSub")
+        usage.addWidget(self.remaining)
+        body.addLayout(usage)
 
         self.footnote = label(row.session_text, "CardSub")
-        outer.addWidget(self.footnote)
+        body.addWidget(self.footnote)
+        outer.addLayout(body, 1)
 
         self.edit_button.clicked.connect(lambda: self.edit_requested.emit(self.rule_id))
         # The label is translated, so the *state* decides the next action:
@@ -120,7 +164,8 @@ class RuleCard(QFrame):
         self.update_row(row)
 
     def update_row(self, row: RuleRow) -> None:
-        self.title.setText(row.name)
+        self.title.setText(row.title or row.name)
+        self.glyph.set_initial(row.title or row.name)
         self.subtitle.setText(row.subtitle)
         self.state_chip.update_text(row.state_text, row.state_role)
         self.used.setText(f"{row.used_text} / {row.limit_text}")
@@ -129,6 +174,7 @@ class RuleCard(QFrame):
             row.session_text + (tr("card.paused_suffix") if row.paused else "")
         )
         percent = int(round(row.progress * 100))
+        self.percent.setText(f"{percent}%")
         self.progress.setValue(percent)
         self.progress.setProperty(
             "level", "bad" if percent >= 100 else "warn" if percent >= 80 else "info"
@@ -139,6 +185,31 @@ class RuleCard(QFrame):
         self.toggle_button.setText(
             tr("card.disable") if row.enabled else tr("card.enable")
         )
+
+
+class StatTileCard(QFrame):
+    """One header tile: a small label, a large number, a note under it."""
+
+    def __init__(self, tile=None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("Tile")
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(4)
+        self.caption = label("", "CardSub")
+        layout.addWidget(self.caption)
+        self.value = label("", "TileValue")
+        layout.addWidget(self.value)
+        self.sub = label("", "CardSub", wrap=True)
+        layout.addWidget(self.sub)
+        if tile is not None:
+            self.set_tile(tile)
+
+    def set_tile(self, tile) -> None:
+        self.caption.setText(tr(tile.key))
+        self.value.setText(tile.value)
+        self.sub.setText(tile.sub)
 
 
 class Panel(QFrame):

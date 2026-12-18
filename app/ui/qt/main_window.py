@@ -5,11 +5,13 @@ from __future__ import annotations
 import logging
 import os
 
-from PySide6.QtCore import QByteArray, QTimer, Signal
+from PySide6.QtCore import QByteArray, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QFileDialog,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -32,7 +34,8 @@ from app.ui.qt.appearance import appearance_manager, apply_theme_for, theme_choi
 from app.ui.qt.icons import app_icon
 from app.ui.qt.language import (apply_language_for, language_choices,
                                 language_manager, language_name)
-from app.ui.qt.widgets import Chip, EmptyState, Panel, RuleCard, SecurityBanner, label
+from app.ui.qt.widgets import (Chip, EmptyState, Panel, RuleCard, SecurityBanner,
+                               StatTileCard, label)
 from app.ui.qt.rule_editor import RuleDialog
 from app.ui.qt.settings_dialog import SettingsDialog
 from app.ui.qt.extension_help import ExtensionHelpDialog
@@ -76,11 +79,87 @@ class MainWindow(QMainWindow):
 
         root = QWidget()
         self.setCentralWidget(root)
-        outer = QVBoxLayout(root)
+        # Sidebar first, main area second: under an RTL layout Qt mirrors the
+        # row, so the navigation lands on the right exactly as the mockup shows.
+        shell = QHBoxLayout(root)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
+
+        # ------------------------------------------------------------- sidebar
+        self.sidebar = QFrame()
+        self.sidebar.setObjectName("Sidebar")
+        self.sidebar.setFixedWidth(186)
+        side = QVBoxLayout(self.sidebar)
+        side.setContentsMargins(12, 16, 12, 16)
+        side.setSpacing(4)
+
+        self.brand = label(tr("mw.title"), "CardTitle")
+        side.addWidget(self.brand)
+        side.addSpacing(10)
+
+        self.nav_dashboard = QPushButton(tr("nav.dashboard"))
+        self.nav_rules = QPushButton(tr("nav.rules"))
+        self.nav_settings = QPushButton(tr("nav.settings"))
+        for button in (self.nav_dashboard, self.nav_rules, self.nav_settings):
+            button.setObjectName("Nav")
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            side.addWidget(button)
+        self.nav_dashboard.setChecked(True)
+        self.nav_dashboard.clicked.connect(lambda: self._select_nav("dashboard"))
+        self.nav_rules.clicked.connect(lambda: self._select_nav("rules"))
+        self.nav_settings.clicked.connect(self._open_settings)
+        side.addStretch(1)
+
+        # The secondary controls live at the foot of the sidebar: the header
+        # keeps only what acts on the rules (pause, import, new rule), which is
+        # what the mockup's narrow header can hold without clipping.
+        self.theme_button = QPushButton()
+        self.theme_button.setObjectName("Nav")
+        self.theme_menu = QMenu(self)
+        self._theme_group = QActionGroup(self)
+        self._theme_group.setExclusive(True)
+        self._theme_actions: dict[str, QAction] = {}
+        for choice in theme_choices():
+            action = QAction(tr(f"set.theme_{choice}"), self)
+            action.setCheckable(True)
+            action.triggered.connect(lambda _=False, c=choice: self._switch_theme(c))
+            self._theme_group.addAction(action)
+            self.theme_menu.addAction(action)
+            self._theme_actions[choice] = action
+        self.theme_button.setMenu(self.theme_menu)
+        side.addWidget(self.theme_button)
+
+        self.language_button = QPushButton()
+        self.language_button.setObjectName("Nav")
+        self.language_button.setToolTip(tr("tray.language"))
+        self.language_menu = QMenu(self)
+        self._language_group = QActionGroup(self)
+        self._language_group.setExclusive(True)
+        self._language_actions: dict[str, QAction] = {}
+        for code, name in language_choices():
+            action = QAction(name, self)
+            action.setCheckable(True)
+            action.triggered.connect(lambda _=False, c=code: self._switch_language(c))
+            self._language_group.addAction(action)
+            self.language_menu.addAction(action)
+            self._language_actions[code] = action
+        self.language_button.setMenu(self.language_menu)
+        side.addWidget(self.language_button)
+
+        self.guide_button = QPushButton(tr("mw.guide"))
+        self.guide_button.setObjectName("Nav")
+        self.guide_button.clicked.connect(self.start_tour)
+        side.addWidget(self.guide_button)
+        shell.addWidget(self.sidebar)
+
+        # ----------------------------------------------------------- main area
+        main = QWidget()
+        outer = QVBoxLayout(main)
         outer.setContentsMargins(18, 16, 18, 12)
         outer.setSpacing(12)
+        shell.addWidget(main, 1)
 
-        # ------------------------------------------------------------- header
         header = QHBoxLayout()
         header.setSpacing(10)
         title_box = QVBoxLayout()
@@ -116,62 +195,12 @@ class MainWindow(QMainWindow):
         self.pause_button.setMenu(self.pause_menu)
         header.addWidget(self.pause_button)
 
-        self.new_rule_button = QPushButton(tr("mw.new_rule"))
-        self.new_rule_button.clicked.connect(self._new_rule)
-        header.addWidget(self.new_rule_button)
-
         # Write the weekly timetable once in a file, apply it to many rules.
         self.import_button = QPushButton(tr("mw.import_schedule"))
         self.import_button.setObjectName("Ghost")
         self.import_button.clicked.connect(self._import_schedule)
         header.addWidget(self.import_button)
 
-        # Appearance, next to the language switch: the three choices the
-        # setting already stores, one click each.
-        self.theme_button = QPushButton()
-        self.theme_button.setObjectName("Ghost")
-        self.theme_menu = QMenu(self)
-        self._theme_group = QActionGroup(self)
-        self._theme_group.setExclusive(True)
-        self._theme_actions: dict[str, QAction] = {}
-        for choice in theme_choices():
-            action = QAction(tr(f"set.theme_{choice}"), self)
-            action.setCheckable(True)
-            action.triggered.connect(lambda _=False, c=choice: self._switch_theme(c))
-            self._theme_group.addAction(action)
-            self.theme_menu.addAction(action)
-            self._theme_actions[choice] = action
-        self.theme_button.setMenu(self.theme_menu)
-        header.addWidget(self.theme_button)
-
-        # Language switch, right in the header: the button shows the language
-        # you would switch *to*, so one click always does what it says.
-        self.language_button = QPushButton()
-        self.language_button.setObjectName("Ghost")
-        self.language_button.setToolTip(tr("tray.language"))
-        self.language_menu = QMenu(self)
-        self._language_group = QActionGroup(self)
-        self._language_group.setExclusive(True)
-        self._language_actions: dict[str, QAction] = {}
-        for code, name in language_choices():
-            action = QAction(name, self)
-            action.setCheckable(True)
-            action.triggered.connect(lambda _=False, c=code: self._switch_language(c))
-            self._language_group.addAction(action)
-            self.language_menu.addAction(action)
-            self._language_actions[code] = action
-        self.language_button.setMenu(self.language_menu)
-        header.addWidget(self.language_button)
-
-        self.guide_button = QPushButton(tr("mw.guide"))
-        self.guide_button.setObjectName("Ghost")
-        self.guide_button.clicked.connect(self.start_tour)
-        header.addWidget(self.guide_button)
-
-        self.settings_button = QPushButton(tr("mw.settings"))
-        self.settings_button.setObjectName("Ghost")
-        self.settings_button.clicked.connect(self._open_settings)
-        header.addWidget(self.settings_button)
         outer.addLayout(header)
 
         self.banner = label("", "Banner", wrap=True)
@@ -183,7 +212,15 @@ class MainWindow(QMainWindow):
         self.security_banner.setVisible(False)
         outer.addWidget(self.security_banner)
 
-        # ------------------------------------------------------------- content
+        # ------------------------------------------------------------- tiles
+        self.tiles_row = QHBoxLayout()
+        self.tiles_row.setSpacing(12)
+        self.tile_cards = [StatTileCard() for _ in range(3)]
+        for card in self.tile_cards:
+            self.tiles_row.addWidget(card, 1)
+        outer.addLayout(self.tiles_row)
+
+        # ------------------------------------------------------------- rules
         content = QHBoxLayout()
         content.setSpacing(12)
 
@@ -195,6 +232,9 @@ class MainWindow(QMainWindow):
         rules_header.addStretch(1)
         self.rules_meta = label("", "CardSub")
         rules_header.addWidget(self.rules_meta)
+        self.new_rule_button = QPushButton(tr("mw.new_rule"))
+        self.new_rule_button.clicked.connect(self._new_rule)
+        rules_header.addWidget(self.new_rule_button)
         rules_column.addLayout(rules_header)
 
         self.scroll = QScrollArea()
@@ -206,10 +246,15 @@ class MainWindow(QMainWindow):
         self.rules_layout.addStretch(1)
         self.scroll.setWidget(self.rules_container)
         rules_column.addWidget(self.scroll, 1)
-        content.addLayout(rules_column, 3)
+        content.addLayout(rules_column, 1)
 
-        side = QVBoxLayout()
-        side.setSpacing(12)
+        # The status panels sit under the rules, inside the same scroll area:
+        # the mockup's main column scrolls as one, and a 2x2 grid keeps each
+        # panel wide enough to read its lines without wrapping every word.
+        self.panels_holder = QWidget()
+        panels = QGridLayout(self.panels_holder)
+        panels.setContentsMargins(0, 10, 6, 0)
+        panels.setSpacing(12)
         self.browser_panel = Panel(tr("mw.panel_browser"))
         # The one panel whose empty state is a puzzle ("what browser
         # extension?") gets a Help button that answers it with this install's
@@ -217,14 +262,14 @@ class MainWindow(QMainWindow):
         self.help_button = self.browser_panel.add_action(
             tr("mw.panel_help"), self._open_extension_help
         )
-        side.addWidget(self.browser_panel)
+        panels.addWidget(self.browser_panel, 0, 0)
         self.link_panel = Panel(tr("mw.panel_link"))
-        side.addWidget(self.link_panel)
+        panels.addWidget(self.link_panel, 0, 1)
         self.detector_panel = Panel(tr("mw.panel_detectors"))
-        side.addWidget(self.detector_panel)
+        panels.addWidget(self.detector_panel, 1, 0)
         self.timeline_panel = Panel(tr("mw.panel_timeline"))
-        side.addWidget(self.timeline_panel, 1)
-        content.addLayout(side, 2)
+        panels.addWidget(self.timeline_panel, 1, 1)
+        self.rules_layout.insertWidget(self.rules_layout.count() - 1, self.panels_holder)
         outer.addLayout(content, 1)
 
         # ------------------------------------------------------------ statusbar
@@ -302,6 +347,22 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 - never break the window over a size
             log.debug("Could not store the window geometry.", exc_info=True)
 
+    # ---------------------------------------------------------------- sidebar
+    def _select_nav(self, page: str) -> None:
+        """The sidebar's real behaviour: dashboard scrolls to the top, rules
+        scrolls to the rule list. Both are the same window, so nothing is a
+        dead end and no link points at a screen that does not exist."""
+        self.nav_dashboard.setChecked(page == "dashboard")
+        self.nav_rules.setChecked(page == "rules")
+        if page == "dashboard":
+            self.scroll.verticalScrollBar().setValue(0)
+        else:
+            self.scroll.ensureWidgetVisible(self.rules_title_widget(), 0, 0)
+
+    def rules_title_widget(self):
+        """The section header the Rules nav item scrolls to."""
+        return self.rules_title
+
     # ------------------------------------------------------- language switch
     def _switch_language(self, code: str) -> None:
         applied = apply_language_for(self.service, code)
@@ -336,8 +397,11 @@ class MainWindow(QMainWindow):
         self.new_rule_button.setText(tr("mw.new_rule"))
         self.import_button.setText(tr("mw.import_schedule"))
         self.guide_button.setText(tr("mw.guide"))
-        self.settings_button.setText(tr("mw.settings"))
         self.rules_title.setText(tr("mw.rules_title"))
+        self.brand.setText(tr("mw.title"))
+        self.nav_dashboard.setText(tr("nav.dashboard"))
+        self.nav_rules.setText(tr("nav.rules"))
+        self.nav_settings.setText(tr("nav.settings"))
         self.browser_panel.set_title(tr("mw.panel_browser"))
         self.help_button.setText(tr("mw.panel_help"))
         self.link_panel.set_title(tr("mw.panel_link"))
@@ -390,6 +454,9 @@ class MainWindow(QMainWindow):
             if snapshot.paused else tr("mw.pause")
         )
         self.resume_action.setEnabled(snapshot.paused)
+
+        for card, tile in zip(self.tile_cards, viewmodel.stat_tiles(snapshot)):
+            card.set_tile(tile)
 
         rows = viewmodel.rule_rows(snapshot)
         self._sync_cards(rows)

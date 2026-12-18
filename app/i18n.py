@@ -267,6 +267,10 @@ EN: dict[str, str] = {
     "card.paused_suffix": " · paused",
     # ------------------------------------------------------------ main window
     "mw.title": "Time Manager",
+    # ------------------------------------------------------------------ sidebar
+    "nav.dashboard": "Dashboard",
+    "nav.rules": "Rules",
+    "nav.settings": "Settings",
     # -------------------------------------------------------------- stat tiles
     "stat.today": "Used today",
     "stat.limit": "Daily limits",
@@ -661,6 +665,9 @@ AR: dict[str, str] = {
     "card.paused_suffix": " · متوقّفة مؤقتًا",
     # ------------------------------------------------------------ main window
     "mw.title": "مدير الوقت",
+    "nav.dashboard": "لوحة التحكم",
+    "nav.rules": "القواعد",
+    "nav.settings": "الإعدادات",
     "stat.today": "وقت الاستخدام اليوم",
     "stat.limit": "الحدود اليومية",
     "stat.limit_sub": "متبقٍ {remaining}",
