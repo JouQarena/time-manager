@@ -30,8 +30,8 @@ Two palettes ship, and both are complete:
 | accent (buttons, focus ring) | `#4f5fe0` | `#3f4fc4` |
 | ok | `#43c59e` | `#26745a` |
 | warn | `#f0b429` | `#875800` |
-| bad | `#e05252` | `#be2b2b` |
-| info | `#5a6ae8` | `#3d4dc3` |
+| bad | `#e56a6a` | `#be2b2b` |
+| info | `#7b87ee` | `#3d4dc3` |
 | muted | `#98a0bd` | `#596179` |
 | pause banner | `#3a2f14` on `#f6d98a` | `#fdf1d0` on `#6b4b00` |
 

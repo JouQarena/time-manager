@@ -87,8 +87,8 @@ THEMES: dict[str, Palette] = {
         danger_hover="#c74a4a",
         ok="#43c59e",
         warn="#f0b429",
-        bad="#e05252",
-        info="#5a6ae8",
+        bad="#e56a6a",
+        info="#7b87ee",
         muted="#98a0bd",
     ),
     "light": Palette(
