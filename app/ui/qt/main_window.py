@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import QByteArray, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
@@ -67,12 +67,12 @@ class MainWindow(QMainWindow):
         self.tour: TourOverlay | None = None
         self.setWindowTitle(f"Time Manager {__version__}")
         self.setWindowIcon(app_icon(64))
-        # Fit the screen we are actually on (768-high laptops at 125%
-        # scaling have ~610 logical pixels of desktop height).
-        screen = self.screen() or QGuiApplication.primaryScreen()
-        available = screen.availableGeometry()
-        self.resize(min(980, available.width() - 24),
-                    min(720, available.height() - 64))
+        # Compact by default and never larger than the desktop: a 1366x768
+        # laptop at 125% scaling has about 580 logical pixels of height, so the
+        # window has to fit that without being maximised. The last size and
+        # position win once the user has moved it.
+        self.setMinimumSize(880, 540)
+        self._restore_geometry()
 
         root = QWidget()
         self.setCentralWidget(root)
@@ -256,6 +256,51 @@ class MainWindow(QMainWindow):
         if autostart_tour:
             # Let the first paint settle before dimming the window.
             QTimer.singleShot(900, self.start_tour)
+
+    # ------------------------------------------------------------- geometry
+    def _restore_geometry(self) -> None:
+        """Last size and position if they still fit, else a compact default."""
+        stored = None
+        try:
+            if self.service.db is not None:
+                stored = self.service.db.get_setting("window_geometry")
+        except Exception:  # noqa: BLE001 - a broken row must not block the window
+            stored = None
+        if stored:
+            try:
+                geometry = QByteArray.fromBase64(str(stored).encode("ascii"))
+                if self.restoreGeometry(geometry):
+                    self._clamp_to_screen()
+                    return
+            except Exception:  # noqa: BLE001
+                log.debug("Stored window geometry is unusable.", exc_info=True)
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        available = screen.availableGeometry()
+        self.resize(min(1040, max(880, available.width() - 60)),
+                    min(680, max(540, available.height() - 90)))
+
+    def _clamp_to_screen(self) -> None:
+        """A window remembered from a bigger display must stay reachable."""
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        available = screen.availableGeometry()
+        width = min(self.width(), available.width())
+        height = min(self.height(), available.height())
+        self.resize(width, height)
+        x = min(max(self.x(), available.left()), available.right() - width + 1)
+        y = min(max(self.y(), available.top()), available.bottom() - height + 1)
+        self.move(x, y)
+
+    def _remember_geometry(self) -> None:
+        try:
+            if self.service.db is not None:
+                self.service.db.set_setting(
+                    "window_geometry",
+                    bytes(self.saveGeometry().toBase64()).decode("ascii"),
+                )
+        except Exception:  # noqa: BLE001 - never break the window over a size
+            log.debug("Could not store the window geometry.", exc_info=True)
 
     # ------------------------------------------------------- language switch
     def _switch_language(self, code: str) -> None:
@@ -529,9 +574,11 @@ class MainWindow(QMainWindow):
         """Closing hides to the tray; only Quit really exits (see tray menu)."""
         if self.tray is not None and self.tray.available:
             event.ignore()
+            self._remember_geometry()
             self.hide()
             self.hide_to_tray.emit()
             return
+        self._remember_geometry()
         super().closeEvent(event)
 
     def confirm_quit(self) -> bool:

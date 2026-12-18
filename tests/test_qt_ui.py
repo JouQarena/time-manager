@@ -14,6 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6", reason="PySide6 is optional (GUI extra)")
 
 from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from app.core.rules.models import Rule  # noqa: E402
@@ -1041,3 +1042,32 @@ def test_both_themes_render_every_screen(qapp, tmp_path):
                       for x in range(0, image.width(), 41)
                       for y in range(0, image.height(), 37)}
             assert len(shades) > 5, f"{path} looks blank"
+
+
+# ------------------------------------------------------------------ geometry
+def test_window_is_compact_and_remembers_its_geometry(qapp, service):
+    """A 1366x768 laptop must get a window that fits, and it must reopen where
+    the user left it."""
+    first = MainWindow(service, tray=None)
+    try:
+        assert first.minimumWidth() >= 800 and first.minimumHeight() >= 500
+        assert first.width() <= 1100 and first.height() <= 700
+        first.resize(940, 620)
+    finally:
+        first.close()          # closing is what stores the geometry
+
+    # the geometry is stored, not just remembered in the widget
+    assert service.db.get_setting("window_geometry")
+
+    second = MainWindow(service, tray=None)
+    try:
+        screen = second.screen() or QGuiApplication.primaryScreen()
+        available = screen.availableGeometry()
+        # restored, then clamped to the display it actually opened on (the
+        # offscreen platform is smaller than the minimum, which is the point of
+        # the clamp: a window from a bigger monitor stays reachable)
+        assert second.width() <= max(available.width(), second.minimumWidth())
+        assert second.height() <= max(available.height(), second.minimumHeight())
+        assert available.contains(second.frameGeometry().topLeft())
+    finally:
+        second.close()
