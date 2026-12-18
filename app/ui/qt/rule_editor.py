@@ -67,11 +67,9 @@ def presets() -> list[dict]:
         return []
 
 
-#: Honest per-game caveats for the "wait for the match to end" action, so the
-#: user picks the right behaviour before saving (Phase 8, docs/PHASE8.md).
-#: Honest per-game caveats for "wait for the match to end". They live in the
-#: catalog (`re.caveat.<detector id>`) so they are translated like everything
-#: else; an unknown detector simply has no caveat.
+#: Honest per-game caveats for "wait for the match to end" (Phase 8,
+#: docs/PHASE8.md). They live in the catalog (`re.caveat.<detector id>`) so they
+#: are translated like everything else; an unknown detector has no caveat.
 def _preset_caveat(detector_id: str) -> str:
     key = f"re.caveat.{detector_id}"
     text = tr(key)

@@ -99,10 +99,11 @@
 
     const button = document.createElement("button");
     button.textContent = "Go back";
-    button.addEventListener("click", () => {
-      if (history.length > 1) history.back();
-      else window.close();
-    });
+    button.addEventListener("click", () => history.back());
+    // A page opened directly (a typed URL, a bookmark, a new tab) has no entry
+    // to go back to, and window.close() is ignored for a tab the page did not
+    // open, so the control did nothing at all. Offer it only when it works.
+    button.hidden = history.length <= 1;
     card.appendChild(button);
 
     wrap.appendChild(card);

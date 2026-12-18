@@ -83,7 +83,6 @@ class TourOverlay(QWidget):
         self._steps = tuple(steps)
         self._index = 0
         self._hole = QRect()          # spotlight rect in overlay coordinates
-        self._steps = tuple(s for s in self._steps)  # kept for tail-call clarity
         self._skipped_unavailable = 0
 
         self.setAttribute(Qt.WA_StyledBackground, False)
