@@ -54,7 +54,9 @@ def test_arabic_is_actually_arabic():
     """Guard against copy-paste: the Arabic half must not be English text."""
     # Keys that are *meant* to stay identical: the tour's language step names
     # both languages, and the placeholders here are process names and domains.
-    same_on_purpose = {"tour.language.title", "re.none", "re.target_placeholder"}
+    same_on_purpose = {"tour.language.title", "re.none", "re.target_placeholder",
+                       "re.placeholder_site", "re.placeholder_game",
+                       "re.placeholder_app"}
     untranslated = [
         key for key, value in i18n.AR.items()
         if value == i18n.EN[key] and key not in same_on_purpose and len(value) > 12
@@ -143,7 +145,7 @@ def test_english_is_the_default_language(isolated_profile):
 
     # 4. strings render English without anyone calling set_language()
     assert schedule_text(None) == "Always"
-    assert format_remaining(600) == "10m 00s left"
+    assert format_remaining(600) == "10m left"
     assert i18n.is_rtl() is False
 
 

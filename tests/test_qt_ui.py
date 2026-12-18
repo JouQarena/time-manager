@@ -78,7 +78,7 @@ def test_header_reflects_the_service(window, service):
     service.pause(30)
     window.refresh()
     assert "Paused" in window.health_chip.text()
-    assert "30m 00s" in window.banner.text()
+    assert "30m" in window.banner.text()
     assert window.banner.isVisible()
     assert window.pause_button.text().startswith("Paused · ")
     service.resume()
@@ -92,8 +92,10 @@ def test_timeline_shows_the_demo_audit_rows(window, service):
     lines = window.timeline_panel.lines()
     assert len(lines) >= 3  # the demo database ships three audit rows
     assert any("Close app" in line or "Block site" in line for line in lines)
-    assert any("EXECUTED" in line for line in lines)
-    assert any("SKIPPED" in line for line in lines)
+    # The audit stores codes; the panel shows words.
+    assert any("Done" in line for line in lines)
+    assert any("Skipped" in line for line in lines)
+    assert not any("EXECUTED" in line or "pids=" in line for line in lines)
 
 
 def test_link_panel_shows_the_real_port(window, service):

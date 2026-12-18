@@ -28,8 +28,9 @@ def status(**kw):
 
 # --------------------------------------------------------------- formatting
 @pytest.mark.parametrize("seconds,expected", [
-    (0, "0s"), (45, "45s"), (60, "1m 00s"), (90, "1m 30s"),
-    (3600, "1h 00m"), (3661, "1h 01m"), (None, "—"),
+    # A zero part is dropped: "6m", not "6m 00s"; "1h", not "1h 00m".
+    (0, "0m"), (45, "45s"), (60, "1m"), (90, "1m 30s"),
+    (3600, "1h"), (3661, "1h 01m"), (3725, "1h 02m"), (None, "-"),
 ])
 def test_format_duration(seconds, expected):
     assert vm.format_duration(seconds) == expected
@@ -37,13 +38,13 @@ def test_format_duration(seconds, expected):
 
 def test_format_remaining_reads_naturally():
     assert vm.format_remaining(None) == "unlimited"
-    assert vm.format_remaining(0) == "0s left"
+    assert vm.format_remaining(0) == "0m left"
     assert vm.format_remaining(125) == "2m 05s left"
 
 
 def test_format_reset_counts_to_local_midnight():
     now = datetime(2026, 9, 21, 23, 10)  # local, naive = local time
-    assert vm.format_reset(now) == "resets at midnight (50m 00s)"
+    assert vm.format_reset(now) == "resets at midnight (50m)"
     assert vm.format_reset(datetime(2026, 9, 21, 0, 45)) == "resets at midnight (23h 15m)"
 
 
@@ -80,7 +81,7 @@ def test_state_text_for_each_state():
     assert vm.state_text_and_role(status())[0].startswith("Ready")
     warning = status(state=RuleState.WARNING, used_seconds=480, remaining_today=120)
     text, role = vm.state_text_and_role(warning)
-    assert text.startswith("Warning") and "2m 00s left" in text and role == vm.ROLE_WARN
+    assert text.startswith("Warning") and "2m left" in text and role == vm.ROLE_WARN
     enforced = status(state=RuleState.ENFORCED, used_seconds=600, remaining_today=0)
     text, role = vm.state_text_and_role(enforced)
     assert text.startswith("Limit reached") and role == vm.ROLE_BAD
@@ -114,7 +115,7 @@ def test_rule_rows_from_snapshot():
     snapshot.rules[0].rule.name = "Discord"
     rows = vm.rule_rows(snapshot)
     assert [r.name for r in rows] == ["Discord", "Steam"]
-    assert rows[0].used_text == "2m 00s" and rows[0].remaining_text == "8m 00s left"
+    assert rows[0].used_text == "2m" and rows[0].remaining_text == "8m left"
     assert rows[1].remaining_text == "unlimited"
     assert 0 < rows[0].progress < 1
     assert rows[1].progress == 0.0  # no daily limit: nothing to draw a bar from
@@ -149,7 +150,7 @@ def test_health_reports_trouble_first():
     # if a tick also failed (the status line still spells the error out).
     paused = Snapshot(day="d", running=True, paused=True, pause_remaining_seconds=60,
                       tick_errors=1, last_tick_error="boom")
-    assert vm.health(paused) == (vm.ROLE_WARN, "Paused — 1m 00s left")
+    assert vm.health(paused) == (vm.ROLE_WARN, "Paused — 1m left")
     assert "boom" in vm.status_line(paused)
     # Limited OS support (no foreground detection) is a warning, not a failure
     linux = Snapshot(day="d", running=True, degraded="no foreground detection")
@@ -222,8 +223,11 @@ def test_timeline_formats_records():
     ]
     lines = vm.timeline(records)
     assert len(lines) == 2
-    assert lines[0].startswith("15:31") and "EXECUTED" in lines[0]
-    assert "Block site" in lines[0] and "rule pushed" in lines[0]
+    assert lines[0].startswith("15:31") and "Done" in lines[0]
+    # the stored detail is a note from the engine, shown in words
+    assert "(sent to the browser)" in lines[0]
+    assert "Block site" in lines[0] and "rule pushed" not in lines[0]
+    assert lines[1].endswith("Skipped")
     assert lines[1].startswith("15:07")
     assert vm.timeline([]) == []
 

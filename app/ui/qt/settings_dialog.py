@@ -106,7 +106,7 @@ class SettingsDialog(QDialog):
         form = QFormLayout(self.monitor_box)
         self.interval = QSpinBox()
         self.interval.setRange(1, 60)
-        self.interval.setSuffix(" s")
+        self.interval.setSuffix(tr("set.suffix_seconds"))
         self.interval.setValue(int(service.settings.monitoring_interval))
         self._interval_label = QLabel()
         form.addRow(self._interval_label, self.interval)
@@ -117,14 +117,14 @@ class SettingsDialog(QDialog):
 
         self.grace = QSpinBox()
         self.grace.setRange(0, 60)
-        self.grace.setSuffix(" s")
+        self.grace.setSuffix(tr("set.suffix_seconds"))
         self.grace.setValue(int(self._setting("background_grace_seconds", 5) or 5))
         self._grace_label = QLabel()
         form.addRow(self._grace_label, self.grace)
 
         self.idle = QSpinBox()
         self.idle.setRange(0, 3600)
-        self.idle.setSuffix(" s")
+        self.idle.setSuffix(tr("set.suffix_seconds"))
         self.idle.setValue(int(self._setting("idle_grace_seconds", 0) or 0))
         self._idle_label = QLabel()
         form.addRow(self._idle_label, self.idle)
@@ -135,7 +135,7 @@ class SettingsDialog(QDialog):
 
         self.close_timeout = QSpinBox()
         self.close_timeout.setRange(0, 60)
-        self.close_timeout.setSuffix(" s")
+        self.close_timeout.setSuffix(tr("set.suffix_seconds"))
         self.close_timeout.setValue(int(self._setting("graceful_close_timeout_seconds", 6) or 6))
         self._close_label = QLabel()
         form.addRow(self._close_label, self.close_timeout)
@@ -283,6 +283,8 @@ class SettingsDialog(QDialog):
         self._grace_label.setText(tr("set.grace"))
         self._idle_label.setText(tr("set.idle"))
         self.idle.setSpecialValueText(tr("set.idle_off"))
+        for spin in (self.interval, self.grace, self.idle, self.close_timeout):
+            spin.setSuffix(tr("set.suffix_seconds"))
         self.browser_foreground.setText(tr("set.browser_foreground"))
         self._close_label.setText(tr("set.close_timeout"))
 

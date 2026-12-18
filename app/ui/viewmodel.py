@@ -7,25 +7,40 @@ without a display. The Qt layer in `app/ui/qt/` only paints these values.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from app.core.types import Action, RuleState, RuleType
+from app.core.types import Action, Mode, RuleState, RuleType
 from app.i18n import tr
 
 # --------------------------------------------------------------------- format
+#: Shown where a duration does not exist at all (never inside a sentence).
+NO_DURATION = "-"
+
+
 def format_duration(seconds: int | None) -> str:
-    """`3725 -> "1h 02m"`, `95 -> "1m 35s"`, `None -> "—"` (translated)."""
+    """`3725 -> "1h 02m"`, `95 -> "1m 35s"`, `600 -> "10m"`, `0 -> "0m"`.
+
+    A zero part is dropped instead of padded on: "6m 00s" and "0s" read like a
+    clock, not like time left, and "6m" is what a person says.
+    """
     if seconds is None:
-        return "—"
+        return NO_DURATION
     total = max(0, int(seconds))
     hours, rest = divmod(total, 3600)
     minutes, secs = divmod(rest, 60)
-    if hours:
+    if hours and minutes:
         return tr("fmt.dur_hm", hours=hours, minutes=minutes)
-    if minutes:
+    if hours:
+        return tr("fmt.dur_h", hours=hours)
+    if minutes and secs:
         return tr("fmt.dur_ms", minutes=minutes, secs=secs)
-    return tr("fmt.dur_s", secs=secs)
+    if minutes:
+        return tr("fmt.dur_m", minutes=minutes)
+    if secs:
+        return tr("fmt.dur_s", secs=secs)
+    return tr("fmt.dur_zero")
 
 
 def format_remaining(seconds: int | None) -> str:
@@ -90,6 +105,22 @@ TYPE_KEYS = {
     RuleType.GAME: "type.game",
     RuleType.WEBSITE: "type.website",
 }
+
+MODE_KEYS = {
+    Mode.NORMAL: "re.mode_normal_short",
+    Mode.STRICT: "re.mode_strict_short",
+}
+
+DETECTOR_SOURCE_KEYS = {
+    "builtin": "detector.source_builtin",
+    "plugin": "detector.source_plugin",
+}
+
+
+def mode_label(mode) -> str:
+    """`Mode.STRICT` -> "Strict" / "صارم" (never the enum's own name)."""
+    key = MODE_KEYS.get(mode)
+    return tr(key) if key else str(getattr(mode, "value", mode))
 
 
 def action_label(rule) -> str:
@@ -171,7 +202,7 @@ def rule_rows(snapshot, now: datetime | None = None) -> list[RuleRow]:
             type_label=tr(TYPE_KEYS.get(rule.type, "")) if rule.type in TYPE_KEYS
             else str(rule.type.value),
             target=rule.target,
-            mode=rule.mode.value.title(),
+            mode=mode_label(rule.mode),
             action=action_label(rule),
             schedule=schedule_text(rule.schedule),
             enabled=rule.enabled,
@@ -298,7 +329,9 @@ def detector_lines(snapshot) -> list[str]:
     lines: list[str] = []
     for item in items:
         name = item.get("name") or item.get("id", "?")
-        parts = [f"{name} · {item.get('source', 'builtin')}"]
+        source = item.get("source", "builtin")
+        source_key = DETECTOR_SOURCE_KEYS.get(source)
+        parts = [f"{name} · {tr(source_key) if source_key else source}"]
         if item.get("quarantined"):
             parts.append(tr("detector.quarantined"))
         elif item.get("last_detail"):
@@ -309,7 +342,9 @@ def detector_lines(snapshot) -> list[str]:
         else:
             parts.append(tr("detector.waiting"))
         if item.get("timeouts") or item.get("errors"):
-            parts.append(f"{item.get('timeouts', 0)} timeout(s), {item.get('errors', 0)} error(s)")
+            parts.append(tr("detector.errors",
+                            timeouts=item.get("timeouts", 0),
+                            errors=item.get("errors", 0)))
         lines.append(" · ".join(parts))
     if summary.get("timeout_ms"):
         lines.append(tr("detector.budget", ms=summary["timeout_ms"],
@@ -341,6 +376,66 @@ AUDIT_ACTION_KEYS = {
     "NOTIFY_ONLY": "audit.notify",
 }
 
+#: Audit-log outcomes -> catalog keys. The stored values are codes (EXECUTED,
+#: FAILED, ...); a person reads a word.
+AUDIT_OUTCOME_KEYS = {
+    "EXECUTED": "outcome.executed",
+    "FAILED": "outcome.failed",
+    "SKIPPED": "outcome.skipped",
+    "DEFERRED": "outcome.deferred",
+    "PROTECTED": "outcome.protected",
+}
+
+#: The engine's own one-line detail notes. Anything it writes that is not
+#: listed here is passed through unchanged rather than swallowed: a detail the
+#: user cannot read is still better than a row with no reason at all.
+AUDIT_DETAIL_KEYS = {
+    "paused by the user": "detail.paused",
+    "warning only": "detail.warn_only",
+    "no browser extension connected": "detail.no_extension",
+    "rule pushed to browser": "detail.pushed_to_browser",
+    "target not running": "detail.target_not_running",
+    "no candidates": "detail.no_candidates",
+    "nothing to do": "detail.nothing_to_do",
+    "unknown action": "detail.unknown_action",
+    "already being closed (grace period running)": "detail.closing",
+    "already-running instance left alone": "detail.grandfathered_note",
+    "already-running instance left alone (NORMAL mode)": "detail.grandfathered_note",
+    "match finished, then closed": "detail.match_finished",
+}
+
+_PIDS = re.compile(r"^pids=([0-9, ]+)$")
+_GRANDFATHERED = re.compile(r"^grandfathered=([0-9, ]+)$")
+_PID = re.compile(r"^pid=(\d+)\s+(\S+)")
+
+
+def _count_ids(value: str) -> int:
+    return len([part for part in value.split(",") if part.strip()])
+
+
+def detail_text(detail: str) -> str:
+    """An engine detail note as words, keeping the identifiers that matter."""
+    if not detail:
+        return ""
+    parts = [part.strip() for part in detail.split(";") if part.strip()]
+    return tr("fmt.detail_sep").join(_detail_part(part) for part in parts)
+
+
+def _detail_part(part: str) -> str:
+    key = AUDIT_DETAIL_KEYS.get(part)
+    if key:
+        return tr(key)
+    match = _PIDS.match(part)
+    if match:
+        return tr("detail.pids", count=_count_ids(match.group(1)))
+    match = _GRANDFATHERED.match(part)
+    if match:
+        return tr("detail.grandfathered", count=_count_ids(match.group(1)))
+    match = _PID.match(part)
+    if match:
+        return tr("detail.pid", pid=match.group(1), method=match.group(2))
+    return part
+
 
 def timeline(records: list[dict], limit: int = 40) -> list[str]:
     """Enforcement audit rows -> readable one-liners (newest first)."""
@@ -348,8 +443,10 @@ def timeline(records: list[dict], limit: int = 40) -> list[str]:
     for row in records[:limit]:
         created = str(row.get("created_at", ""))
         clock = created[11:19] if len(created) >= 19 else created
-        outcome = str(row.get("outcome", ""))
-        detail = str(row.get("detail") or "")
+        raw_outcome = str(row.get("outcome", ""))
+        outcome_key = AUDIT_OUTCOME_KEYS.get(raw_outcome)
+        outcome = tr(outcome_key) if outcome_key else raw_outcome
+        detail = detail_text(str(row.get("detail") or ""))
         raw_action = str(row.get("action", ""))
         action_key = AUDIT_ACTION_KEYS.get(raw_action)
         action = tr(action_key) if action_key else raw_action

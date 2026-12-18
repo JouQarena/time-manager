@@ -161,7 +161,7 @@ class RuleDialog(QDialog):
         self.daily_enabled = QCheckBox(tr("re.daily"))
         self.daily_minutes = QSpinBox()
         self.daily_minutes.setRange(1, 24 * 60)
-        self.daily_minutes.setSuffix(" min")
+        self.daily_minutes.setSuffix(tr("re.suffix_minutes"))
         daily_row = QHBoxLayout()
         daily_row.addWidget(self.daily_enabled)
         daily_row.addWidget(self.daily_minutes, 1)
@@ -172,7 +172,7 @@ class RuleDialog(QDialog):
         self.session_enabled = QCheckBox(tr("re.session"))
         self.session_minutes = QSpinBox()
         self.session_minutes.setRange(1, 24 * 60)
-        self.session_minutes.setSuffix(" min")
+        self.session_minutes.setSuffix(tr("re.suffix_minutes"))
         session_row = QHBoxLayout()
         session_row.addWidget(self.session_enabled)
         session_row.addWidget(self.session_minutes, 1)
@@ -340,10 +340,11 @@ class RuleDialog(QDialog):
         self.browse.setEnabled(not is_site)
         self.extra.setEnabled(not is_site)
         self.game_combo.setVisible(not is_site and self.game_combo.count() > 1)
-        self.target.setPlaceholderText(
-            "youtube.com" if is_site else
-            ("league of legends.exe" if rule_type == RuleType.GAME else "discord.exe")
-        )
+        self.target.setPlaceholderText(tr({
+            RuleType.WEBSITE: "re.placeholder_site",
+            RuleType.GAME: "re.placeholder_game",
+            RuleType.APPLICATION: "re.placeholder_app",
+        }[rule_type]))
         self.hint.setText(tr({
             RuleType.WEBSITE: "re.hint_website",
             RuleType.GAME: "re.hint_game",
