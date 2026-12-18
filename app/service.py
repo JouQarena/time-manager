@@ -629,7 +629,13 @@ class AgentService:
         return self.db.backup(profile_dir() / "backups")
 
     def regenerate_token(self) -> str:
-        """Rotate the pairing token and restart the browser link with it."""
+        """Rotate the pairing token and restart the browser link with it.
+
+        The restart is reported, not assumed: if the new server cannot bind
+        (the old one still holding the port, a firewall change), the caller
+        keeps the new token and the Agent link panel shows why browsers cannot
+        connect, instead of a link that looks alive and answers nobody.
+        """
         self.token = regenerate_token()
         if self.ipc is not None and self.bridge is not None:
             self.ipc.stop()
@@ -641,7 +647,11 @@ class AgentService:
                 rate_limit_count=self.ipc.rate_limit_count,
                 rate_limit_window=self.ipc.rate_limit_window,
             )
-            self.ipc.start()
+            if not self.ipc.start():
+                log.error(
+                    "Browser link did not restart after the token change: %s",
+                    self.ipc.last_error or "unknown error",
+                )
         return self.token
 
     # -------------------------------------------------------------- rule CRUD

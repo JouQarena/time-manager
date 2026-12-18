@@ -205,13 +205,16 @@ def cmd_simulate(minutes: int, tick: int) -> int:
 
 def cmd_show_token() -> int:
     """Print the pairing token + connection details for the extension options."""
-    from app.config.settings import get_or_create_token, token_path
+    from app.config.settings import get_or_create_token, load_settings, token_path
 
+    # The port the user configured, not the built-in default: printing 17846 to
+    # someone who moved the port is how a correct token looks like a broken one.
+    settings = load_settings()
     token = get_or_create_token()
     print("Browser extension pairing")
     print(f"  token : {token}")
     print(f"  stored: {token_path()}")
-    print(f"  url   : ws://127.0.0.1:{IPC_DEFAULT_PORT}/")
+    print(f"  url   : ws://127.0.0.1:{settings.ipc_port}/")
     print("\nPaste the token into the extension's Options page "
           "(chrome://extensions -> Time Manager Companion -> Options).")
     print("The token is a machine secret: keep it out of screenshots.")
