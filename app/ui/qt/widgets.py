@@ -95,11 +95,17 @@ class SegmentedControl(QWidget):
             button.setObjectName("Segment")
             button.setCheckable(True)
             button.setCursor(Qt.PointingHandCursor)
+            # Never squeeze a chip below its own text: a form with one row too
+            # many used to flatten this control into two unreadable slivers.
+            button.ensurePolished()
+            button.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+            button.setMinimumHeight(button.sizeHint().height())
             self._group.addButton(button, index)
             self._values.append(value)
             self._buttons.append(button)
             row.addWidget(button)
         row.addStretch(1)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         if self._buttons:
             self._buttons[0].setChecked(True)
 

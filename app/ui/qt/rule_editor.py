@@ -99,6 +99,9 @@ class RuleDialog(QDialog):
         form_column.setContentsMargins(0, 0, 0, 0)
         form_column.setSpacing(12)
         scroll.setWidget(content)
+        self._scroll = scroll
+        self._content = content
+        self._fitted = False
 
         # ------------------------------------------------------------- basics
         basics = QGroupBox(tr("re.group_basics"))
@@ -131,6 +134,7 @@ class RuleDialog(QDialog):
         form.addRow(tr("re.known_game"), self.game_combo)
 
         target_row = QHBoxLayout()
+        target_row.setContentsMargins(0, 0, 0, 0)
         self.target = QLineEdit()
         self.target.setPlaceholderText(tr("re.target_placeholder"))
         target_row.addWidget(self.target, 1)
@@ -162,6 +166,7 @@ class RuleDialog(QDialog):
         self.daily_minutes.setRange(1, 24 * 60)
         self.daily_minutes.setSuffix(tr("re.suffix_minutes"))
         daily_row = QHBoxLayout()
+        daily_row.setContentsMargins(0, 0, 0, 0)
         daily_row.addWidget(self.daily_enabled)
         daily_row.addWidget(self.daily_minutes, 1)
         daily_holder = QWidget()
@@ -173,6 +178,7 @@ class RuleDialog(QDialog):
         self.session_minutes.setRange(1, 24 * 60)
         self.session_minutes.setSuffix(tr("re.suffix_minutes"))
         session_row = QHBoxLayout()
+        session_row.setContentsMargins(0, 0, 0, 0)
         session_row.addWidget(self.session_enabled)
         session_row.addWidget(self.session_minutes, 1)
         session_holder = QWidget()
@@ -186,6 +192,7 @@ class RuleDialog(QDialog):
         self.weekly_hours.setRange(1, 7 * 24)
         self.weekly_hours.setSuffix(tr("re.suffix_hours"))
         weekly_row = QHBoxLayout()
+        weekly_row.setContentsMargins(0, 0, 0, 0)
         weekly_row.addWidget(self.weekly_enabled)
         weekly_row.addWidget(self.weekly_hours, 1)
         weekly_holder = QWidget()
@@ -308,17 +315,52 @@ class RuleDialog(QDialog):
         self.cancel_button.setText(tr("dlg.cancel"))
         outer.addWidget(buttons)
 
-        # Open comfortably inside whatever screen we are given.
+        # Open at the height the form actually needs, capped by the screen:
+        # the mode chips used to land exactly on the fold at the old fixed
+        # 760 px, so the one control the editor exists for was the one you had
+        # to scroll to find.
         screen = self.screen() or QGuiApplication.primaryScreen()
         available = screen.availableGeometry()
         self.resize(min(620, available.width() - 32),
-                    min(760, available.height() - 64))
+                    min(self.preferred_height(), available.height() - 64))
 
         self._add_window_row()  # one row ready for a window, empty of meaning until ticked
         if rule:
             self._load(rule)
         self._type_changed()
         self._schedule_toggled()  # always: day boxes start hidden, fields disabled
+
+    # ------------------------------------------------------------------ sizing
+    def _chrome_height(self) -> int:
+        """Everything in the dialog that is not the scrolling form."""
+        layout = self.layout()
+        margins = layout.contentsMargins()
+        buttons = self.save_button.parentWidget()
+        return (margins.top() + margins.bottom() + layout.spacing()
+                + buttons.sizeHint().height())
+
+    def preferred_height(self) -> int:
+        """The height the whole form needs, chrome included.
+
+        The form's own hint is the number that survives a real layout: a
+        QFormLayout asked for `heightForWidth` over-reports by ~100 px, and
+        the widget's height before it is shown is the old, unlaid-out one.
+        """
+        return self._content.sizeHint().height() + self._chrome_height()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._fitted:
+            return
+        self._fitted = True
+        # One correction pass, growth only: the hint measured before the first
+        # layout can be a few pixels short for wrapped labels, and a dialog
+        # that opens with a scrollbar on a screen that had room for the whole
+        # form is the bug this pass exists to catch.
+        needed = self.preferred_height()
+        room = self.screen().availableGeometry().height() - 64
+        if needed > self.height() and room > self.height():
+            self.resize(self.width(), min(needed, room))
 
     # ------------------------------------------------------------------ setup
     def _mode_changed(self) -> None:

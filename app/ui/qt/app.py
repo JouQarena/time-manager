@@ -158,7 +158,8 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
     editor.session_minutes.setValue(45)
     editor.warnings.setText("15, 5")
     editor.always.setChecked(True)
-    editor.resize(600, 740)
+    # The size the dialog opens at: the whole form, at the editor's width.
+    editor.resize(600, editor.preferred_height())
     editor.show()
     app.processEvents()
     target = out / "rule_editor.png"
@@ -234,7 +235,7 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
         editor_ar.weekly_hours.setValue(8)
         editor_ar.warnings.setText("15, 5")
         editor_ar.always.setChecked(True)
-        editor_ar.resize(600, 740)
+        editor_ar.resize(600, editor_ar.preferred_height())
         editor_ar.show()
         app.processEvents()
         editor_ar.repaint()  # a switched layout needs a real paint before the grab

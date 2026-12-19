@@ -529,6 +529,44 @@ def test_rule_dialog_fits_small_screens(qapp):
         dialog.deleteLater()
 
 
+def test_rule_editor_mode_chips_are_readable_at_the_default_size(qapp):
+    """Field report: at the default window height the mode control (the
+    Normal/Strict choice, the one thing the mockup is about) sat exactly on
+    the fold and read as two unreadable slivers. Every chip must be fully
+    visible, at its own text size, without scrolling, in both languages."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QScrollArea
+
+    from app.i18n import current_language
+    from app.ui.qt.language import language_manager
+    from app.ui.qt.rule_editor import RuleDialog
+
+    active = current_language()
+    try:
+        for language in ("en", "ar"):
+            language_manager().apply(language, notify=False)
+            qapp.processEvents()
+            dialog = RuleDialog()
+            try:
+                dialog.show()
+                qapp.processEvents()
+                scroll = dialog.findChild(QScrollArea)
+                chips = dialog.mode_combo
+                top = chips.mapTo(scroll.widget(), QPoint(0, 0)).y()
+                # 1. inside the visible part of the form: no scrolling to reach it
+                assert top + chips.height() <= scroll.viewport().height(), language
+                # 2. not squeezed: each chip as tall as its own hint and wide
+                #    enough for its label (a crushed chip paints "..").
+                for button in chips._buttons:
+                    assert button.height() >= button.sizeHint().height(), language
+                    assert button.width() >= button.sizeHint().width(), language
+                    assert button.text().strip(), language
+            finally:
+                dialog.deleteLater()
+    finally:
+        language_manager().apply(active, notify=False)
+
+
 def test_settings_dialog_fits_small_screens(qapp, service):
     from PySide6.QtWidgets import QScrollArea
 
