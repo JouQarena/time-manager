@@ -2,14 +2,19 @@
 // All data comes from the service worker's cached state, so the popup opens
 // instantly even when the agent is unreachable.
 
-function formatDuration(seconds) {
-  if (seconds === null || seconds === undefined) return ", ";
-  const total = Math.max(0, Math.round(seconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
-  if (minutes > 0) return `${minutes}m ${String(total % 60).padStart(2, "0")}s`;
-  return `${total}s`;
+// Durations read the way the app writes them: a zero part is dropped, so it is
+// "6m" and not "6m 00s", and a full hour is "1h" rather than "1h 00m".
+function formatDuration(total) {
+  const seconds = Math.max(0, Math.round(Number(total) || 0));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  if (hours && minutes) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  if (hours) return `${hours}h`;
+  if (minutes && rest) return `${minutes}m ${String(rest).padStart(2, "0")}s`;
+  if (minutes) return `${minutes}m`;
+  if (rest) return `${rest}s`;
+  return "0m";
 }
 
 // Why a site is blocked, in words. The protocol's reason codes
@@ -33,6 +38,14 @@ const STATUS_TEXT = {
   disabled: () => "Turned off in settings",
   error: (s) => s.lastError || "Error talking to the agent",
 };
+
+const THEMES = ["airy", "navy", "fluent"];
+
+/** Draw the popup in the app's theme; anything else keeps the default. */
+function applyTheme(theme) {
+  const chosen = THEMES.includes(theme) ? theme : "navy";
+  document.documentElement.dataset.theme = chosen;
+}
 
 function renderStatus(status) {
   const dot = document.getElementById("status-dot");
@@ -70,10 +83,23 @@ function renderCurrent(status) {
   state.className = match.blocked ? "state blocked" : "state free";
 }
 
+function renderTotals(rules) {
+  const totals = document.getElementById("totals");
+  const today = rules.reduce((sum, rule) => sum + (rule.usedSeconds || 0), 0);
+  const week = rules.reduce((sum, rule) => sum + (rule.weeklyUsedSeconds || 0), 0);
+  const blocked = rules.filter((rule) => rule.blocked).length;
+  const bits = [];
+  if (today > 0) bits.push(`${formatDuration(today)} today`);
+  if (week > 0) bits.push(`${formatDuration(week)} this week`);
+  if (blocked > 0) bits.push(`${blocked} blocked`);
+  totals.textContent = bits.join(" · ");
+}
+
 function renderRules(status) {
   const list = document.getElementById("rules");
   const empty = document.getElementById("no-rules");
   const rules = (status.rules || []).slice().sort((a, b) => a.domain.localeCompare(b.domain));
+  renderTotals(rules);
   list.replaceChildren();
   if (rules.length === 0) {
     empty.classList.remove("hidden");
@@ -133,6 +159,8 @@ function ask() {
       renderStatus({ status: "error", lastError: "Service worker unavailable." });
       return;
     }
+    applyTheme(status.theme);
+    document.getElementById("enabled").checked = status.enabled !== false;
     renderStatus(status);
     renderCurrent(status);
     renderRules(status);
@@ -141,6 +169,10 @@ function ask() {
 
 document.getElementById("reconnect").addEventListener("click", () => {
   chrome.runtime.sendMessage({ type: "RECONNECT" }, () => ask());
+});
+document.getElementById("enabled").addEventListener("change", (event) => {
+  const enabled = event.target.checked;
+  chrome.runtime.sendMessage({ type: "SET_ENABLED", enabled }, () => ask());
 });
 document.getElementById("options").addEventListener("click", () => {
   chrome.runtime.openOptionsPage();

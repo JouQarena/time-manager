@@ -107,8 +107,12 @@ class IpcServer:
         rate_limit_count: int = RATE_LIMIT_COUNT,
         rate_limit_window: float = RATE_LIMIT_WINDOW_SECONDS,
         ping_interval: float = HEARTBEAT_INTERVAL_SECONDS,
+        theme_provider=None,
     ) -> None:
         self.bridge = bridge
+        #: Optional: the appearance the app is using ("airy"|"navy"|"fluent"),
+        #: sent in WELCOME so the extension popup matches the desktop window.
+        self.theme_provider = theme_provider
         self.host = host
         self.port = port
         self.agent_version = agent_version
@@ -286,8 +290,15 @@ class IpcServer:
         self.bridge.on_connect(message.browser, message.browser_id)
         log.info("Extension connected: %s v%s (%s) from %s",
                  message.browser, message.version, session.key, remote)
+        theme = ""
+        if self.theme_provider is not None:
+            try:
+                theme = str(self.theme_provider() or "")
+            except Exception:  # noqa: BLE001 - a theme must never break a connection
+                theme = ""
         await self._send(connection, protocol.welcome(self.agent_version,
-                                                      self.bridge.rule_payload()))
+                                                      self.bridge.rule_payload(),
+                                                      theme=theme))
 
         watchdog = asyncio.ensure_future(self._watchdog(session))
         try:

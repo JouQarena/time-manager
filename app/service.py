@@ -430,6 +430,7 @@ class AgentService:
                 agent_version=self.agent_version,
                 rate_limit_count=int(self.db.get_setting("ipc_rate_limit_count", 30) or 30),
                 rate_limit_window=float(self.db.get_setting("ipc_rate_limit_window", 10.0) or 10.0),
+                theme_provider=lambda: getattr(self.settings, "theme", ""),
             )
             if not self._bind_ipc:
                 # Read-only view (see --status-json): the port belongs to the
@@ -662,6 +663,7 @@ class AgentService:
                 agent_version=self.agent_version,
                 rate_limit_count=self.ipc.rate_limit_count,
                 rate_limit_window=self.ipc.rate_limit_window,
+                theme_provider=lambda: getattr(self.settings, "theme", ""),
             )
             if not self.ipc.start():
                 log.error(

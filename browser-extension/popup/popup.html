@@ -8,11 +8,13 @@
 <body>
   <header>
     <span class="dot" id="status-dot"></span>
-    <div>
-      <h1>Time Manager</h1>
-      <p id="status-line">Checking the agent…</p>
-    </div>
+    <h1>Time Manager</h1>
+    <label class="switch" title="Count time in this browser">
+      <input type="checkbox" id="enabled" />
+      <span class="track"><span class="knob"></span></span>
+    </label>
   </header>
+  <p id="status-line" class="status">Checking the agent…</p>
 
   <section id="current">
     <h2>This tab</h2>
@@ -21,7 +23,10 @@
   </section>
 
   <section id="sites">
-    <h2>Limited sites</h2>
+    <div class="head">
+      <h2>Limited sites</h2>
+      <span id="totals" class="totals"></span>
+    </div>
     <ul id="rules"></ul>
     <p id="no-rules" class="muted hidden">No website rules yet, add one in the desktop app.</p>
   </section>

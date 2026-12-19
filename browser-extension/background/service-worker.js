@@ -29,7 +29,7 @@ import {
   parseAgentMessage,
   parseRules,
 } from "../shared/protocol.js";
-import { getSettings, markConnected, socketUrl } from "../shared/settings.js";
+import { getSettings, markConnected, saveSettings, socketUrl } from "../shared/settings.js";
 import { domainFromUrl, domainMatches } from "../shared/normalize.js";
 
 const RECONNECT_ALARM = "tm-reconnect";
@@ -42,6 +42,10 @@ const state = {
   status: "disconnected", // disconnected | connecting | connected | error
   lastError: "",
   agentVersion: "",
+  //: The app's appearance ("airy" | "navy" | "fluent"), sent in WELCOME so the
+  //: popup matches the desktop window. "" = the agent did not say.
+  theme: "",
+  enabled: true,
   rules: new Map(), // domain -> rule payload
   decisions: new Map(), // domain -> {blocked, reason, message, reset_at}
   tabId: null,
@@ -89,6 +93,7 @@ async function ensureConnected(force = false) {
   const settings = await getSettings();
   state.browserId = settings.browserId;
   state.port = settings.port;
+  state.enabled = settings.enabled !== false;
 
   if (!settings.enabled) {
     state.status = "disabled";
@@ -227,6 +232,7 @@ function handleAgentMessage(raw) {
       state.status = "connected";
       state.lastError = "";
       state.agentVersion = String(message.agent_version || "");
+      state.theme = typeof message.theme === "string" ? message.theme : "";
       state.reconnectDelay = RECONNECT_MIN_MS;
       state.rules = parseRules(message.website_rules);
       markConnected();
@@ -482,11 +488,22 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         port: state.port,
         browserId: state.browserId,
         rules: Array.from(state.rules.values()),
+        theme: state.theme,
+        enabled: state.enabled !== false,
         sentCount: state.sentCount,
         receivedCount: state.receivedCount,
         tabDomain: state.tabDomain,
       });
       return true;
+    case "SET_ENABLED": {
+      // The popup's switch: counting on or off for this browser. The stored
+      // setting is the source of truth; the reconnect applies it at once.
+      const enabled = request.enabled !== false;
+      state.enabled = enabled;
+      saveSettings({ enabled }).then(() => ensureConnected(true));
+      sendResponse({ enabled });
+      return true;
+    }
     case "RECONNECT":
       ensureConnected(true);
       sendResponse({ status: "connecting" });

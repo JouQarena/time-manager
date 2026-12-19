@@ -226,15 +226,20 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def welcome(agent_version: str, website_rules: list[dict]) -> str:
-    return json.dumps(
-        {
-            "type": "WELCOME",
-            "agent_version": agent_version,
-            "server_time": now_ms(),
-            "website_rules": website_rules,
-        }
-    )
+def welcome(agent_version: str, website_rules: list[dict],
+            theme: str = "") -> str:
+    payload = {
+        "type": "WELCOME",
+        "agent_version": agent_version,
+        "server_time": now_ms(),
+        "website_rules": website_rules,
+    }
+    if theme:
+        # Additive: the popup draws itself in the theme the app is using.
+        # An older extension ignores the field, and an empty value means the
+        # agent has no opinion (the popup keeps its own default).
+        payload["theme"] = str(theme)
+    return json.dumps(payload)
 
 
 def block_decision(
