@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -56,6 +57,60 @@ class Chip(QLabel):
     def update_text(self, text: str, role: str) -> None:
         self.setText(text)
         self.set_role(role)
+
+
+class SegmentedControl(QWidget):
+    """Two or more exclusive choices as one row of joined chips.
+
+    Used where a combo box hid the alternatives behind a click (the rule
+    editor's mode). It keeps the combo's reading API (`currentData()`), so the
+    code that reads the value did not have to learn a second vocabulary.
+    """
+
+    def __init__(self, options, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        self._group = QButtonGroup(self)
+        self._group.setExclusive(True)
+        self._values: list[object] = []
+        self._buttons: list[QPushButton] = []
+        for index, (text, value) in enumerate(options):
+            button = QPushButton(text)
+            button.setObjectName("Segment")
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            self._group.addButton(button, index)
+            self._values.append(value)
+            self._buttons.append(button)
+            row.addWidget(button)
+        row.addStretch(1)
+        if self._buttons:
+            self._buttons[0].setChecked(True)
+
+    def currentIndex(self) -> int:
+        return max(0, self._group.checkedId())
+
+    def currentText(self) -> str:
+        index = self.currentIndex()
+        return self._buttons[index].text() if index < len(self._buttons) else ""
+
+    def currentData(self):
+        index = self.currentIndex()
+        return self._values[index] if index < len(self._values) else None
+
+    def setCurrentIndex(self, index: int) -> None:
+        if 0 <= index < len(self._buttons):
+            self._buttons[index].setChecked(True)
+
+    def setCurrentData(self, value) -> None:
+        if value in self._values:
+            self.setCurrentIndex(self._values.index(value))
+
+    def set_labels(self, labels) -> None:
+        for button, text in zip(self._buttons, labels):
+            button.setText(text)
 
 
 class Glyph(QLabel):

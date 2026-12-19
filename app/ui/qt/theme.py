@@ -288,6 +288,19 @@ QPushButton#Nav {{
     padding: 9px 12px; text-align: left; color: {t.text_dim}; font-size: 13px;
 }}
 QPushButton#Nav:hover {{ background: {t.surface_alt}; color: {t.text}; }}
+/* Day chips and the mode control: same shape, one filled when chosen. */
+QPushButton#DayChip, QPushButton#Segment {{
+    background: transparent; border: {border}px solid {t.line};
+    border-radius: {control}px; padding: 5px 10px; color: {t.text_dim};
+    font-size: 12px;
+}}
+QPushButton#DayChip:hover, QPushButton#Segment:hover {{
+    background: {t.surface_alt}; color: {t.text};
+}}
+QPushButton#DayChip:checked, QPushButton#Segment:checked {{
+    background: {t.accent}; border-color: {t.accent}; color: {t.accent_text};
+    font-weight: 600;
+}}
 QPushButton#Nav:checked {{
     background: {t.surface_alt}; color: {t.accent}; font-weight: 600;
 }}

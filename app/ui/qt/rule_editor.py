@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QTime
+from PySide6.QtCore import Qt, QTime
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QScrollArea,
@@ -39,6 +39,7 @@ from app.core.scheduling.schedule_import import (
 )
 from app.core.types import Action, Mode, RuleType
 from app.i18n import tr
+from app.ui.qt.widgets import SegmentedControl
 
 #: (catalog key, payload token). The combo shows `tr(key)` and stores the
 #: token, so the logic never compares translated text, that comparison was
@@ -49,7 +50,7 @@ DAY_CHOICES: tuple[tuple[str, str], ...] = (
     ("schedule.weekends", "WEEKENDS"),
     ("schedule.custom", "CUSTOM"),
 )
-DAY_TOKENS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+DAY_TOKENS = ["SAT", "SUN", "MON", "TUE", "WED", "THU", "FRI"]
 
 
 def presets() -> list[dict]:
@@ -191,6 +192,12 @@ class RuleDialog(QDialog):
         weekly_holder.setLayout(weekly_row)
         form2.addRow("", weekly_holder)
 
+        for box, spin in ((self.daily_enabled, self.daily_minutes),
+                          (self.session_enabled, self.session_minutes),
+                          (self.weekly_enabled, self.weekly_hours)):
+            box.toggled.connect(spin.setEnabled)
+            spin.setEnabled(box.isChecked())
+
         self.warnings = QLineEdit("10, 5, 2")
         self.warnings.setPlaceholderText(tr("re.warn_placeholder"))
         form2.addRow(tr("re.warn_me"), self.warnings)
@@ -198,9 +205,23 @@ class RuleDialog(QDialog):
         self.action_combo = QComboBox()
         form2.addRow(tr("re.when_limit"), self.action_combo)
 
-        self.mode_combo = QComboBox()
-        self.mode_combo.addItem(tr("re.mode_normal"), Mode.NORMAL)
-        self.mode_combo.addItem(tr("re.mode_strict"), Mode.STRICT)
+        # Mode as a segmented control: two exclusive chips read at a glance,
+        # where a combo box with a full sentence per option did not.
+        # Short labels on purpose: the long sentences ("Normal: instances
+        # already running may finish") made the chips wider than the form and
+        # pushed the fields off the dialog. The detail lives in the hint below.
+        self.mode_combo = SegmentedControl((
+            (tr("re.mode_normal_short"), Mode.NORMAL),
+            (tr("re.mode_strict_short"), Mode.STRICT),
+        ))
+        self.mode_hint = QLabel()
+        self.mode_hint.setObjectName("Hint")
+        self.mode_hint.setWordWrap(True)
+        form2.addRow("", self.mode_hint)
+        self.mode_combo._group.buttonClicked.connect(
+            lambda *_: self._mode_changed()
+        )
+        self._mode_changed()
         form2.addRow(tr("re.mode"), self.mode_combo)
         form_column.addWidget(limits)
 
@@ -221,11 +242,18 @@ class RuleDialog(QDialog):
         self.custom_days = QWidget()
         custom_row = QHBoxLayout(self.custom_days)
         custom_row.setContentsMargins(0, 0, 0, 0)
-        self.day_boxes: dict[str, QCheckBox] = {}
+        custom_row.setSpacing(4)
+        # Day chips, Saturday first: the week a person here reads starts on
+        # Saturday, not on Monday. Checkable buttons, same API as the boxes.
+        self.day_boxes: dict[str, QPushButton] = {}
         for token in DAY_TOKENS:
-            box = QCheckBox(tr(f"day.{token}"))
-            self.day_boxes[token] = box
-            custom_row.addWidget(box)
+            chip = QPushButton(tr(f"day.{token}"))
+            chip.setObjectName("DayChip")
+            chip.setCheckable(True)
+            chip.setCursor(Qt.PointingHandCursor)
+            self.day_boxes[token] = chip
+            custom_row.addWidget(chip)
+        custom_row.addStretch(1)
         form3.addRow("", self.custom_days)
 
         # A schedule can hold several windows in one day (08:00-10:00 and
@@ -268,6 +296,11 @@ class RuleDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
+        # One filled action (Save) and one outline (Cancel): two filled buttons
+        # of the same weight made neither of them look like the next step.
+        self.save_button = buttons.button(QDialogButtonBox.Save)
+        self.cancel_button = buttons.button(QDialogButtonBox.Cancel)
+        self.cancel_button.setObjectName("Ghost")
         outer.addWidget(buttons)
 
         # Open comfortably inside whatever screen we are given.
@@ -283,6 +316,14 @@ class RuleDialog(QDialog):
         self._schedule_toggled()  # always: day boxes start hidden, fields disabled
 
     # ------------------------------------------------------------------ setup
+    def _mode_changed(self) -> None:
+        """Say what the chosen mode means, under the chips."""
+        self.mode_hint.setText(
+            tr("re.mode_strict_hint")
+            if self.mode_combo.currentData() == Mode.STRICT
+            else tr("re.mode_normal_hint")
+        )
+
     def _load(self, rule: Rule) -> None:
         index = self.type_combo.findData(rule.type)
         if index >= 0:
