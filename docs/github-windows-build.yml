@@ -1,0 +1,71 @@
+# Windows portable build - GitHub Actions workflow
+#
+# WHY THIS FILE IS NOT IN .github/workflows YET
+# The credential that pushes this repository cannot write workflow files
+# (GitHub refuses them without the `workflow` token scope), so the file sits
+# here, ready. To turn it on, copy it to
+#
+#     .github/workflows/windows-build.yml
+#
+# in the GitHub web UI (Add file -> Create new file) and commit. Nothing else
+# is needed: the build runs on a Windows runner with the repository's own
+# scripts/build_windows.ps1, which gates on the test suite, freezes the app,
+# smoke-runs the frozen exe and zips it, and the last step attaches that zip to
+# a release so there is a public download link that needs no GitHub sign-in.
+#
+# The release is marked pre-release on purpose: the build is unsigned, and
+# Windows SmartScreen will ask for "More info" then "Run anyway".
+
+name: Windows portable build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-build.yml"
+      - "time-manager.spec"
+      - "scripts/build_windows.ps1"
+      - "packaging/**"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build (tests, PyInstaller, frozen smoke checks, portable zip)
+        shell: pwsh
+        run: ./scripts/build_windows.ps1
+
+      - name: Upload the portable zip as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TimeManager-windows-portable
+          path: dist/TimeManager-v*-windows-portable.zip
+          if-no-files-found: error
+
+      - name: Publish the portable zip as a release asset
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = (Get-ChildItem dist\TimeManager-v*-windows-portable.zip | Select-Object -First 1).FullName
+          $version = (python -c "from app import __version__; print(__version__)").Trim()
+          $tag = "v$version"
+          $notes = "Unsigned portable Windows build of Time Manager $version, built by GitHub Actions from commit ${{ github.sha }}. Unzip it anywhere and run TimeManagerTray.exe. Windows SmartScreen warns because the build is not code-signed: choose More info, then Run anyway."
+          gh release view $tag --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber
+          } else {
+            gh release create $tag $zip --title "Time Manager $version - Windows portable" --notes $notes --prerelease
+          }

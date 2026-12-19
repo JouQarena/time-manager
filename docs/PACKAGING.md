@@ -58,6 +58,16 @@ pytest -q
 pyinstaller time-manager.spec --noconfirm --clean
 ```
 
+### A download link without building locally
+
+There is no hosted build of this app yet: the repository publishes no releases,
+and a GitHub Actions artifact needs a GitHub sign-in to download. To get a
+public link, add `docs/github-windows-build.yml` as
+`.github/workflows/windows-build.yml` (GitHub web UI, Add file, commit). It runs
+`scripts/build_windows.ps1` on a Windows runner and attaches the portable zip
+to a pre-release, which anyone can download without signing in. The build is
+unsigned, so SmartScreen still asks for "More info" then "Run anyway".
+
 Cross-platform smoke build (Linux/macOS; same spec, platform-specific pieces
 skipped automatically):
 

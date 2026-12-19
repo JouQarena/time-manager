@@ -553,10 +553,16 @@ def test_rule_editor_limit_fields_show_their_value(qapp):
                              dialog.weekly_hours):
                     assert spin.suffix().strip(), language
                     assert spin.text().strip(), language
-                    needed = (spin.fontMetrics().horizontalAdvance(spin.text())
-                              + spin.fontMetrics().horizontalAdvance(spin.suffix())
-                              + 20)
-                    assert spin.width() >= needed, (language, spin.width(), needed)
+                    # Measure the field's own line edit against the text it
+                    # shows. spin.text() already carries the suffix and the
+                    # outer width includes the padding, so comparing the two
+                    # double-counted the unit: it passed here and failed on
+                    # Windows' wider font with the value perfectly readable.
+                    editor = spin.lineEdit()
+                    assert editor is not None, language
+                    needed = spin.fontMetrics().horizontalAdvance(spin.text())
+                    assert editor.width() >= needed, (
+                        language, spin.text(), editor.width(), needed)
             finally:
                 dialog.deleteLater()
     finally:
@@ -1184,12 +1190,30 @@ def test_both_themes_render_every_screen(qapp, tmp_path):
             image = QImage(str(path))
             assert not image.isNull(), path
             assert image.width() > 400 and image.height() > 300, path
-            # Sample densely: a light, text-sparse dialog (the Arabic settings
-            # window on white) otherwise looked blank to a coarse grid.
-            shades = {image.pixel(x, y)
-                      for x in range(0, image.width(), 7)
-                      for y in range(0, image.height(), 7)}
-            assert len(shades) > 20, f"{path} looks blank ({len(shades)} shades)"
+            # A blank render is one flat colour, so count pixels that differ
+            # from the screen's own background rather than shades: the shade
+            # count depends on the font and the platform (the light reports
+            # screen produced 18 distinct shades on Windows and 21 here, both
+            # perfectly fine), while a real screen carries text, chips and
+            # hairlines across the whole image.
+            samples = [(x, y)
+                       for x in range(0, image.width(), 3)
+                       for y in range(0, image.height(), 3)]
+            counts: dict[int, int] = {}
+            for x, y in samples:
+                value = image.pixel(x, y)
+                counts[value] = counts.get(value, 0) + 1
+            background = max(counts, key=counts.get)
+            bg = ((background >> 16) & 0xFF, (background >> 8) & 0xFF,
+                  background & 0xFF)
+            ink = 0
+            for x, y in samples:
+                value = image.pixel(x, y)
+                if (abs(((value >> 16) & 0xFF) - bg[0])
+                        + abs(((value >> 8) & 0xFF) - bg[1])
+                        + abs((value & 0xFF) - bg[2])) > 60:
+                    ink += 1
+            assert ink > 200, f"{path} looks blank ({ink} ink pixels)"
 
 
 # ------------------------------------------------------------------ geometry
