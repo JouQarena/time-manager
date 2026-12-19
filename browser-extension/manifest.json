@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "description": "Reports the active tab's domain to the local Time Manager agent and blocks sites when a limit is reached. Local only, no cloud, no telemetry.",
   "minimum_chrome_version": "116",
-  "permissions": ["tabs", "storage", "alarms"],
+  "permissions": ["tabs", "storage", "alarms", "favicon"],
   "host_permissions": [],
   "background": {
     "service_worker": "background/service-worker.js",

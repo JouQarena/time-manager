@@ -93,6 +93,23 @@ const store = {
 
 let messageListener = null;
 let storageListener = null;
+let tabActivatedListener = null;
+
+// The active tab the fake chrome reports, and the icon bytes Chrome would serve
+// from `/_favicon/` for it. The worker must never fetch anything else.
+const activeTab = { id: 7, url: "", active: true, audible: false };
+const PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+]);
+const fetchCalls = [];
+globalThis.fetch = async (url) => {
+  fetchCalls.push(String(url));
+  if (!String(url).includes("/_favicon/")) {
+    throw new Error(`unexpected fetch: ${url}`);
+  }
+  return { ok: true, arrayBuffer: async () => PNG_BYTES.slice().buffer };
+};
 
 const noopEvent = () => ({ addListener() {} });
 
@@ -101,7 +118,7 @@ globalThis.chrome = {
     onInstalled: noopEvent(),
     onStartup: noopEvent(),
     onMessage: { addListener(fn) { messageListener = fn; } },
-    getURL: (path) => path,
+    getURL: (path) => `chrome-extension://tm-test${path}`,
     lastError: null,
   },
   alarms: { create() {}, onAlarm: noopEvent() },
@@ -119,10 +136,10 @@ globalThis.chrome = {
     onChanged: { addListener(fn) { storageListener = fn; } },
   },
   tabs: {
-    query: async () => [],
+    query: async () => (activeTab.url ? [activeTab] : []),
     sendMessage: () => Promise.resolve(),
     create() {},
-    onActivated: noopEvent(),
+    onActivated: { addListener(fn) { tabActivatedListener = fn; } },
     onRemoved: noopEvent(),
     onUpdated: noopEvent(),
   },
@@ -202,6 +219,57 @@ async function main() {
   await settle();
   check("the surviving socket is the live one", status().status === "connected",
         status().status);
+
+  // ---------------------------------------------------------------- case 5
+  // The active tab's own icon travels with TAB_ACTIVITY, read from Chrome's
+  // cache at the extension's own origin. Nothing else may be fetched.
+  // A clean live connection first: the socket above was closed on purpose.
+  messageListener({ type: "RECONNECT" }, {}, () => {});
+  await settle();
+  const live = sockets[sockets.length - 1];
+  live.open();
+  live.deliver({ type: "WELCOME", agent_version: "1.0.0", website_rules: [] });
+  await settle();
+
+  activeTab.url = "https://www.youtube.com/watch?v=abc";
+  tabActivatedListener();
+  await settle();
+  const withIcon = live.sent
+    .map((raw) => JSON.parse(raw))
+    .filter((message) => message.type === "TAB_ACTIVITY" && message.domain)
+    .pop();
+  check("tab activity carries the page's icon", Boolean(withIcon && withIcon.favicon),
+        withIcon ? withIcon.favicon.slice(0, 40) : "no message");
+  check("the icon is an inline PNG data URL",
+        Boolean(withIcon) && withIcon.favicon.startsWith("data:image/png;base64,"),
+        withIcon ? withIcon.favicon.slice(0, 30) : "");
+  check("the icon is read from the extension's own favicon endpoint",
+        fetchCalls.length > 0 && fetchCalls.every((url) => url.includes("/_favicon/")),
+        fetchCalls.join(", "));
+  check("the endpoint is asked for this page",
+        fetchCalls.length > 0 && fetchCalls[0].includes("pageUrl=https%3A%2F%2Fwww.youtube.com"),
+        fetchCalls[0] || "");
+
+  // The same domain again: the icon comes from memory, no second read.
+  const readsBefore = fetchCalls.length;
+  tabActivatedListener();
+  await settle();
+  check("a known domain does not re-read its icon", fetchCalls.length === readsBefore,
+        `${fetchCalls.length - readsBefore} extra reads`);
+
+  // A page Chrome has no icon for sends an empty field, never a broken one.
+  activeTab.url = "https://no-icon.example/page";
+  globalThis.fetch = async () => ({ ok: false, arrayBuffer: async () => new ArrayBuffer(0) });
+  tabActivatedListener();
+  await settle();
+  const withoutIcon = live.sent
+    .map((raw) => JSON.parse(raw))
+    .filter((message) => message.type === "TAB_ACTIVITY" &&
+                         message.domain === "no-icon.example")
+    .pop();
+  check("a page without an icon reports an empty field",
+        Boolean(withoutIcon) && withoutIcon.favicon === "",
+        withoutIcon ? JSON.stringify(withoutIcon.favicon) : "no message");
 
   if (failures.length) {
     console.error(`\n${failures.length} failure(s):`);

@@ -57,9 +57,15 @@ random UUID the extension generates once and persists in `chrome.storage`.
 ```json
 {"type":"TAB_ACTIVITY","browser":"chrome","browser_id":"uuid4","tab_id":123,
  "domain":"youtube.com","active":true,"window_focused":true,
- "audible":false,"timestamp":1726900000000}
+ "audible":false,"favicon":"data:image/png;base64,iVBORw0...","timestamp":1726900000000}
 ```
 - `domain`: extension-normalized (lowercase, strip port, punycode-safe; see below).
+- `favicon` (optional and additive; older agents ignore it): the page's own icon as an inline
+  `data:` URL (`image/png`, `image/jpeg` or `image/x-icon`, at most 24 000
+  characters). It is the icon Chrome already caches for that page, read through
+  the extension's `favicon` permission, so no request leaves the machine. The
+  agent uses it to draw the rule row; a missing, oversized or non-image value is
+  dropped and the row keeps its letter.
 - `active`: tab is the selected tab in its window.
 - `window_focused`: `chrome.windows.getLastFocused(focused==true)` for that window.
 - Timer counts **only** when `active && window_focused` AND the agent still

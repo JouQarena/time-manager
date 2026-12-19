@@ -46,7 +46,10 @@ title logging does not exist — the design never needed it).
   - firewall the agent completely and everything keeps working (offline-first
     is a design requirement, not a slogan);
   - the extension's requested permissions are minimal (`tabs`, `storage`,
-    `alarms`) — inspect `browser-extension/manifest.json`;
+    `alarms`, `favicon`) — inspect `browser-extension/manifest.json`. `favicon`
+    lets it read the icon Chrome already caches for the current page (from the
+    extension's own origin) so the app can draw the site's real icon; it grants
+    no access to any site and adds no network path;
   - Wireshark/netstat will show the agent holding a loopback listener and
     nothing else.
 

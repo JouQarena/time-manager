@@ -79,13 +79,34 @@ def test_manifest_files_exist():
 
 def test_manifest_stays_minimal_and_local():
     manifest = json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))
-    assert set(manifest["permissions"]) <= {"tabs", "storage", "alarms", "idle"}
+    # `favicon` is Chrome's own icon cache for the current page (the rule rows
+    # draw the real site icon); it grants no site access and no network path.
+    assert set(manifest["permissions"]) <= {"tabs", "storage", "alarms", "idle", "favicon"}
     assert manifest["host_permissions"] == []  # no standing access to sites
     assert "<all_urls>" not in manifest["permissions"]
     # Content script is injected by Chrome, never fetched from a server:
     assert all("http" not in script for entry in manifest["content_scripts"]
                for script in entry["js"])
     assert all(entry["run_at"] == "document_start" for entry in manifest["content_scripts"])
+
+
+def test_the_one_fetch_reads_chrome_cached_favicons():
+    """The only `fetch(` in the extension is the local icon cache.
+
+    `/_favicon/` is served by the browser itself, from the extension's origin,
+    for a page the extension is already watching. It must never become a
+    general network path, so the call site is pinned here: one fetch, its
+    argument built by `faviconUrl()` from `chrome.runtime.getURL()`.
+    """
+    source = (EXT / "background" / "service-worker.js").read_text(encoding="utf-8")
+    assert source.count("fetch(") == 1
+    assert "await fetch(endpoint)" in source
+    assert 'chrome.runtime.getURL("/_favicon/")' in source
+    assert "faviconUrl(base, pageUrl, FAVICON_SIZE)" in source
+    for other in sorted(EXT.rglob("*.js")):
+        if other.name == "service-worker.js":
+            continue
+        assert "fetch(" not in other.read_text(encoding="utf-8"), other.name
 
 
 def test_no_remote_code_or_telemetry_hosts():
@@ -95,6 +116,10 @@ def test_no_remote_code_or_telemetry_hosts():
                      "http://\" + host", "https://\" + host")
     for path in sorted(EXT.rglob("*.js")):
         source = path.read_text(encoding="utf-8")
+        if path.name == "service-worker.js":
+            # Its one `fetch(` is pinned by the test above: the browser's own
+            # favicon cache, not a server.
+            source = source.replace("await fetch(endpoint)", "")
         for needle in banned:
             if needle in source:
                 for line in source.splitlines():

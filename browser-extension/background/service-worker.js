@@ -24,6 +24,8 @@ import {
   buildPong,
   buildTabActivity,
   detectBrowserName,
+  faviconUrl,
+  imageDataUrl,
   parseAgentMessage,
   parseRules,
 } from "../shared/protocol.js";
@@ -54,6 +56,7 @@ const state = {
   lastActivitySent: 0,
   sentCount: 0,
   receivedCount: 0,
+  icons: new Map(), // domain -> { dataUrl, at }: the page's own favicon
 };
 
 // --------------------------------------------------------------------- logging
@@ -312,6 +315,55 @@ function decisionFor(domain) {
   return { domain, blocked: false, reason: "UNBLOCKED", message: "", resetAt: "" };
 }
 
+// -------------------------------------------------------------------- favicons
+// The rule rows in the app draw the real target instead of a letter. The icon
+// is the one Chrome already holds for the page: the `favicon` permission serves
+// it from the extension's own origin, so this reads a local cache, not a site.
+// Nothing here contacts a server, and the payload is only ever an inline image.
+const FAVICON_SIZE = 32;
+const FAVICON_TIMEOUT_MS = 1000;
+const FAVICON_RETRY_MS = 10 * 60 * 1000;
+
+function encodeBase64(bytes) {
+  let binary = "";
+  const chunk = 0x8000; // btoa takes a string; 32k at a time keeps it cheap
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk));
+  }
+  return btoa(binary);
+}
+
+async function readFavicon(pageUrl) {
+  const base = chrome.runtime.getURL("/_favicon/");
+  const endpoint = faviconUrl(base, pageUrl, FAVICON_SIZE);
+  if (!endpoint) return "";
+  const response = await fetch(endpoint);
+  if (!response || response.ok === false) return "";
+  const buffer = await response.arrayBuffer();
+  return imageDataUrl(new Uint8Array(buffer || new ArrayBuffer(0)), encodeBase64);
+}
+
+/** The page's icon as a data: URL, or "" when the browser has none for it. */
+async function faviconFor(pageUrl, domain) {
+  if (!pageUrl || !domain) return "";
+  const cached = state.icons.get(domain);
+  const now = Date.now();
+  if (cached && (cached.dataUrl || now - cached.at < FAVICON_RETRY_MS)) {
+    return cached.dataUrl;
+  }
+  let dataUrl = "";
+  try {
+    dataUrl = await Promise.race([
+      readFavicon(pageUrl),
+      new Promise((resolve) => setTimeout(() => resolve(""), FAVICON_TIMEOUT_MS)),
+    ]);
+  } catch {
+    dataUrl = ""; // no icon permission, no cache entry, unreadable image
+  }
+  state.icons.set(domain, { dataUrl: typeof dataUrl === "string" ? dataUrl : "", at: now });
+  return state.icons.get(domain).dataUrl;
+}
+
 // ------------------------------------------------------------ tab reporting
 async function reportTabState({ urgent = false } = {}) {
   const browser = detectBrowserName();
@@ -325,7 +377,7 @@ async function reportTabState({ urgent = false } = {}) {
     state.tabActive = false;
     send(buildTabActivity({
       browser, browserId: state.browserId, tabId: -1, domain: "",
-      active: false, windowFocused, audible: false,
+      active: false, windowFocused, audible: false, favicon: "",
     }));
     return;
   }
@@ -338,6 +390,7 @@ async function reportTabState({ urgent = false } = {}) {
   state.windowFocused = windowFocused;
   state.lastActivitySent = Date.now();
 
+  const favicon = await faviconFor(fullUrl, domain);
   send(buildTabActivity({
     browser,
     browserId: state.browserId,
@@ -346,6 +399,7 @@ async function reportTabState({ urgent = false } = {}) {
     active: state.tabActive,
     windowFocused,
     audible: tab.audible === true,
+    favicon,
   }));
   if (urgent) {
     const decision = decisionFor(domain);

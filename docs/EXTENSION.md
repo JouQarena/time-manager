@@ -65,7 +65,7 @@ browser restart.
 `reportTabState()` runs on tab activation, tab close, tab URL/status change,
 window focus change, and once at `WELCOME`. Each report is
 `TAB_ACTIVITY{browser, browser_id, tab_id, domain, active, window_focused,
-audible}`.
+audible, favicon}`.
 
 - The **domain only** — derived by `shared/normalize.js`, which is parity-tested
   against the Python `normalize_domain` on a shared fixture list. No paths, no
@@ -77,6 +77,11 @@ audible}`.
   on the agent side too, so a misbehaving extension cannot inflate usage.
 - `audible` is reported so the agent can see background media; it does not
   create usage on its own.
+- `favicon` is the page's own icon as an inline `data:` URL, so the app can draw
+  the real target instead of a letter. It comes from Chrome's own icon cache
+  through the extension's `favicon` permission (`/_favicon/`): a read of a local
+  cache, not a request to the site. A page the browser has no icon for sends an
+  empty field, and the row keeps its letter.
 
 ## Blocking flow
 
@@ -95,7 +100,10 @@ decision with `blocked: false` removes the overlay from any open tab.
 
 The extension can only *render* a block — it never proxies traffic, never uses
 `declarativeNetRequest`, and never blocks anything on its own authority. Its
-`permissions` are `["tabs", "storage", "alarms"]` with `host_permissions: []`.
+`permissions` are `["tabs", "storage", "alarms", "favicon"]` with
+`host_permissions: []`. `favicon` grants no access to any site: it serves the
+browser's own cached icon for a page the extension already knows about, from the
+extension's origin.
 
 ## The badge, and telling the truth
 

@@ -13,6 +13,9 @@ export const RECONNECT_MIN_MS = 1000;
 export const RECONNECT_MAX_MS = 30000;
 export const HELLO_TIMEOUT_MS = 5000;
 
+//: The agent rejects a longer icon payload; stay well under it.
+export const FAVICON_MAX_CHARS = 24000;
+
 export const DEFAULT_PORT = 17846;
 export const DEFAULT_HOST = "127.0.0.1";
 
@@ -55,7 +58,11 @@ export function buildTabActivity({
   active,
   windowFocused,
   audible,
+  favicon,
 }) {
+  const icon = typeof favicon === "string" && favicon.length <= FAVICON_MAX_CHARS
+    ? favicon
+    : "";
   return {
     type: "TAB_ACTIVITY",
     browser,
@@ -65,8 +72,43 @@ export function buildTabActivity({
     active: Boolean(active),
     window_focused: Boolean(windowFocused),
     audible: Boolean(audible),
+    // Optional and additive: older agents ignore it. An inline data: URL for
+    // the page's own icon, so the app can draw the real target instead of a
+    // letter. Empty when the browser has no icon for the page.
+    favicon: icon,
     timestamp: nowMs(),
   };
+}
+
+/**
+ * Chrome's own cached favicon for a page, served from the extension origin by
+ * the `favicon` permission. Nothing is fetched from the network: the browser
+ * hands over the icon it already has for that page.
+ */
+export function faviconUrl(extensionBase, pageUrl, size = 32) {
+  if (typeof extensionBase !== "string" || !extensionBase) return "";
+  if (typeof pageUrl !== "string" || !pageUrl) return "";
+  const separator = extensionBase.includes("?") ? "&" : "?";
+  return `${extensionBase}${separator}pageUrl=${encodeURIComponent(pageUrl)}` +
+    `&size=${Number(size) || 32}`;
+}
+
+/** Label raw image bytes as a data: URL the agent accepts, or "" if unknown. */
+export function imageDataUrl(bytes, encode) {
+  if (!bytes || typeof bytes.length !== "number" || bytes.length === 0) return "";
+  let mime = "";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    mime = "image/png";
+  } else if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    mime = "image/jpeg";
+  } else if (bytes[0] === 0x00 && bytes[1] === 0x00 &&
+             (bytes[2] === 0x01 || bytes[2] === 0x02) && bytes[3] === 0x00) {
+    mime = "image/x-icon";
+  } else {
+    return "";
+  }
+  const dataUrl = `data:${mime};base64,${encode(bytes)}`;
+  return dataUrl.length <= FAVICON_MAX_CHARS ? dataUrl : "";
 }
 
 export function buildHeartbeat({ browser, browserId }) {
