@@ -161,11 +161,12 @@ class AgentBridge:
 
     def on_tab_activity(
         self, browser: str, browser_id: str, *, tab_id: int, domain: str,
-        active: bool, window_focused: bool, audible: bool,
+        active: bool, window_focused: bool, audible: bool, favicon: str = "",
     ):
         return self.browsers.update(
             browser, browser_id, tab_id=tab_id, domain=domain, active=active,
-            window_focused=window_focused, audible=audible, mono=self.clock.mono(),
+            window_focused=window_focused, audible=audible, favicon=favicon,
+            mono=self.clock.mono(),
         )
 
     def on_heartbeat(self, browser: str, browser_id: str) -> None:

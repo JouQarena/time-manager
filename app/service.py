@@ -121,6 +121,9 @@ class Snapshot:
     #: screen. Empty = nothing recorded, which is not the same as zero.
     usage_yesterday: dict[int, int] = field(default_factory=dict)
     usage_week: dict[int, int] = field(default_factory=dict)
+    #: domain -> data URL of the page icon the browser reported ("" when the
+    #: browser had none). The UI decides how to draw it.
+    web_icons: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         """JSON-safe projection for `--status-json` and the GUI."""
@@ -772,6 +775,7 @@ class AgentService:
                 summary = self.bridge.browsers.summary()
                 snap.browsers_connected = summary["connected"]
                 snap.browser_domains = summary["domains"]
+                snap.web_icons = dict(summary.get("icons") or {})
 
             if self.ipc is not None:
                 status = self.ipc.status()

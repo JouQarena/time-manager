@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 
 from PySide6.QtCore import QByteArray, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
@@ -31,7 +32,7 @@ from app.i18n import tr
 from app.service import AgentService
 from app.ui import viewmodel
 from app.ui.qt.appearance import appearance_manager, apply_theme_for, theme_choices
-from app.ui.qt.icons import app_icon
+from app.ui.qt.icons import IconCache, app_icon, running_executable_paths
 from app.ui.qt.language import (apply_language_for, language_choices,
                                 language_manager, language_name)
 from app.ui.qt.widgets import (Chip, EmptyState, Panel, RuleCard, SecurityBanner,
@@ -280,6 +281,11 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.path_label)
 
         self._cards: dict[int, RuleCard] = {}
+        # Real target icons, cached in the profile: a website's favicon as the
+        # browser reported it, an app's own icon read from its executable.
+        self.icons = IconCache()
+        self._exe_paths: dict[str, str] = {}
+        self._exe_paths_at = 0.0
         self._empty: EmptyState | None = None
 
         self.refresh_timer = QTimer(self)
@@ -460,6 +466,7 @@ class MainWindow(QMainWindow):
 
         rows = viewmodel.rule_rows(snapshot)
         self._sync_cards(rows)
+        self._apply_icons(rows, snapshot)
         self.rules_meta.setText(
             tr("mw.rules_meta", count=len(rows),
                active=sum(1 for r in rows if r.enabled))
@@ -476,6 +483,47 @@ class MainWindow(QMainWindow):
             self.detector_panel.add_line(line)
         if self.tray is not None:
             self.tray.update_status(snapshot)
+
+    # ------------------------------------------------------------------ icons
+    @staticmethod
+    def _icon_key(row) -> str:
+        prefix = "web" if row.is_website else "exe"
+        return f"{prefix}:{(row.target or row.name).lower()}"
+
+    def _apply_icons(self, rows, snapshot) -> None:
+        """Paint each row's real icon when the target has one.
+
+        Nothing is downloaded: a website icon comes from the browser tab that
+        is already open (or from the cache on disk), an app icon from the
+        executable that is running. A target with neither keeps the initial.
+        """
+        web_icons = getattr(snapshot, "web_icons", None) or {}
+        for row in rows:
+            card = self._cards.get(row.rule_id)
+            if card is None:
+                continue
+            key = self._icon_key(row)
+            pixmap = self.icons.get(key)
+            if pixmap is None and row.is_website:
+                data_url = web_icons.get(row.target) or web_icons.get(row.name.lower())
+                if data_url:
+                    pixmap = self.icons.store_data_url(key, data_url)
+            elif pixmap is None:
+                pixmap = self._executable_icon(key, row.target)
+            if pixmap is not None:
+                card.glyph.set_pixmap(pixmap)
+
+    def _executable_icon(self, key: str, target: str):
+        """The running executable's icon, resolving its path at most twice a minute."""
+        name = (target or "").lower()
+        path = self._exe_paths.get(name)
+        if not path:
+            now = time.monotonic()
+            if now - self._exe_paths_at > 30.0:
+                self._exe_paths = running_executable_paths()
+                self._exe_paths_at = now
+            path = self._exe_paths.get(name, "")
+        return self.icons.store_executable(key, path) if path else None
 
     @property
     def cards(self) -> dict[int, RuleCard]:

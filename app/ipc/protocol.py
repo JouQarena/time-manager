@@ -77,6 +77,10 @@ class TabActivity:
     window_focused: bool
     audible: bool
     timestamp: int
+    #: The page's own icon as a data: URL (the extension reads it from the tab
+    #: it is already looking at). "" = the browser has nothing to offer, which
+    #: the dashboard draws as the rule's initial. Never fetched by the agent.
+    favicon: str = ""
 
 
 @dataclass(frozen=True)
@@ -106,6 +110,22 @@ def _req_browser(obj: dict) -> str:
     if browser not in BROWSERS:
         raise ProtocolError("BAD_MESSAGE", f"Unknown browser {browser!r}.")
     return browser
+
+
+#: An icon is a small raster inline in the message: bounded, and only ever a
+#: data: URL, so the agent can never be pointed at a remote fetch.
+MAX_ICON_CHARS = 24_000
+_ICON_PREFIXES = ("data:image/png;base64,", "data:image/jpeg;base64,",
+                  "data:image/x-icon;base64,", "data:image/vnd.microsoft.icon;base64,")
+
+
+def _optional_icon(value: object) -> str:
+    """A usable inline icon, or "" (never an error: an icon is decoration)."""
+    if not isinstance(value, str) or len(value) > MAX_ICON_CHARS:
+        return ""
+    if not value.startswith(_ICON_PREFIXES):
+        return ""
+    return value
 
 
 def _req_timestamp(obj: dict) -> int:
@@ -177,6 +197,7 @@ def parse_message(raw: str | bytes) -> Hello | TabActivity | Heartbeat | BlockQu
             window_focused=_req_bool(obj, "window_focused"),
             audible=obj.get("audible", False) if isinstance(obj.get("audible", False), bool) else False,
             timestamp=_req_timestamp(obj),
+            favicon=_optional_icon(obj.get("favicon")),
         )
     if msg_type == "HEARTBEAT":
         return Heartbeat(

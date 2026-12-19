@@ -41,6 +41,7 @@ class TabState:
     window_focused: bool
     audible: bool
     received_mono: float
+    favicon: str = ""
 
     @property
     def counts(self) -> bool:
@@ -77,11 +78,12 @@ class BrowserStateStore:
     def update(
         self, browser: str, browser_id: str, *, tab_id: int, domain: str,
         active: bool, window_focused: bool, audible: bool, mono: float,
+        favicon: str = "",
     ) -> TabState:
         state = TabState(
             browser=browser, browser_id=browser_id, tab_id=tab_id, domain=domain,
             active=active, window_focused=window_focused, audible=audible,
-            received_mono=mono,
+            received_mono=mono, favicon=favicon,
         )
         with self._lock:
             # A tab report is itself proof of life: it refreshes the same
@@ -161,6 +163,10 @@ class BrowserStateStore:
                 "connected": len(self._beats),
                 "tabs": len(tabs),
                 "domains": sorted({t.domain for t in tabs}),
+                # domain -> data URL, for the dashboard's row glyphs. Only the
+                # tab the user is actually looking at, and only when the
+                # browser supplied one.
+                "icons": {t.domain: t.favicon for t in tabs if t.favicon},
             }
 
     def prune(self, now_mono: float) -> int:

@@ -322,6 +322,7 @@ class IpcServer:
                 message.browser, message.browser_id, tab_id=message.tab_id,
                 domain=message.domain, active=message.active,
                 window_focused=message.window_focused, audible=message.audible,
+                favicon=message.favicon,
             )
             self._db_log_tab(message)
             decision = self.bridge.block_decision(message.domain) if message.domain else None

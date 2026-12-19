@@ -1,0 +1,128 @@
+"""Rule-row icons: the target's real one, cached, with an honest fallback.
+
+A website icon arrives from the extension as a data: URL; an executable icon
+is read from the running process's own file. Neither path fetches anything,
+and a target with no icon keeps the row's initial instead of a stand-in mark.
+"""
+
+import base64
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+pytest.importorskip("PySide6", reason="PySide6 is optional (GUI extra)")
+
+from PySide6.QtCore import QBuffer, QByteArray, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QPixmap  # noqa: E402
+
+from app.ui import viewmodel  # noqa: E402
+from app.ui.qt.demo import demo_service  # noqa: E402
+from app.ui.qt.icons import IconCache  # noqa: E402
+from app.ui.qt.main_window import MainWindow  # noqa: E402
+
+
+def png_data_url(colour: str = "#2F6BFF", size: int = 16) -> str:
+    """A tiny real PNG, base64 encoded, the way the extension sends one."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(QColor(colour))
+    data = QByteArray()  # must outlive the QBuffer: Qt writes into it
+    buffer = QBuffer(data)
+    buffer.open(QBuffer.WriteOnly)
+    assert pixmap.save(buffer, "PNG")
+    payload = bytes(buffer.data().toBase64()).decode("ascii")
+    return f"data:image/png;base64,{payload}"
+
+
+@pytest.fixture()
+def service(qapp):
+    svc = demo_service()
+    svc.start()
+    yield svc
+    svc.stop(backup=False)
+
+
+@pytest.fixture()
+def window(qapp, service):
+    win = MainWindow(service, tray=None)
+    win.icons = IconCache(service.db_path.parent / "icons")
+    win.show()
+    yield win
+    win.close()
+
+
+# ------------------------------------------------------------------ the cache
+def test_a_browser_icon_is_stored_and_read_back_from_disk(qapp, tmp_path):
+    first = IconCache(tmp_path / "icons")
+    stored = first.store_data_url("web:youtube.com", png_data_url())
+    assert stored is not None and not stored.isNull()
+
+    # A restart is a new cache over the same profile directory.
+    again = IconCache(tmp_path / "icons")
+    assert again.get("web:youtube.com") is not None
+    assert again.get("web:unknown.example") is None
+
+
+def test_a_broken_or_empty_payload_stores_nothing(qapp, tmp_path):
+    cache = IconCache(tmp_path / "icons")
+    assert cache.store_data_url("web:x", "") is None
+    assert cache.store_data_url("web:x", "data:image/png;base64,bm90YW5pbWFnZQ==") is None
+    assert cache.get("web:x") is None
+    assert cache.store_executable("exe:discord.exe", "") is None
+    assert not (tmp_path / "icons").exists()
+
+
+def test_an_executable_icon_comes_from_the_file_itself(qapp, tmp_path):
+    cache = IconCache(tmp_path / "icons")
+    # The interpreter running these tests is a real executable with a real icon
+    # on Windows; elsewhere Qt may have none, which must stay a clean None.
+    icon = cache.store_executable("exe:python", os.sys.executable)
+    if icon is not None:
+        assert not icon.isNull()
+
+
+# ---------------------------------------------------------------- the window
+def test_a_website_rule_paints_the_favicon_the_browser_reported(window, service):
+    snapshot = service.snapshot()
+    rows = viewmodel.rule_rows(snapshot)
+    web_row = next(row for row in rows if row.is_website)
+    snapshot.web_icons = {web_row.target: png_data_url()}
+
+    window.service.snapshot = lambda: snapshot
+    window.refresh()
+
+    glyph = window.cards[web_row.rule_id].glyph
+    assert glyph.pixmap() is not None and not glyph.pixmap().isNull()
+    assert glyph.text() == ""
+
+
+def test_a_rule_without_an_icon_keeps_its_initial(window, service):
+    snapshot = service.snapshot()
+    rows = viewmodel.rule_rows(snapshot)
+    web_row = next(row for row in rows if row.is_website)
+    snapshot.web_icons = {}
+
+    window.service.snapshot = lambda: snapshot
+    window.refresh()
+
+    glyph = window.cards[web_row.rule_id].glyph
+    assert glyph.pixmap().isNull()
+    assert glyph.text() == (web_row.title or web_row.name)[:1].upper()
+
+
+def test_a_row_keeps_its_icon_when_the_browser_reports_none_next_time(window, service):
+    snapshot = service.snapshot()
+    rows = viewmodel.rule_rows(snapshot)
+    web_row = next(row for row in rows if row.is_website)
+
+    snapshot.web_icons = {web_row.target: png_data_url()}
+    window.service.snapshot = lambda: snapshot
+    window.refresh()
+    first = window.cards[web_row.rule_id].glyph.pixmap()
+    assert not first.isNull()
+
+    snapshot.web_icons = {}
+    window.refresh()
+    again = window.cards[web_row.rule_id].glyph.pixmap()
+    assert not again.isNull(), "the cached icon is still the target's own"
