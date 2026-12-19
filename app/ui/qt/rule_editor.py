@@ -178,6 +178,19 @@ class RuleDialog(QDialog):
         session_holder.setLayout(session_row)
         form2.addRow("", session_holder)
 
+        # Weekly: a rolling seven days, in hours (a week is 168 hours, so a
+        # minutes spin box would only be tedious).
+        self.weekly_enabled = QCheckBox(tr("re.weekly"))
+        self.weekly_hours = QSpinBox()
+        self.weekly_hours.setRange(1, 7 * 24)
+        self.weekly_hours.setSuffix(tr("re.suffix_hours"))
+        weekly_row = QHBoxLayout()
+        weekly_row.addWidget(self.weekly_enabled)
+        weekly_row.addWidget(self.weekly_hours, 1)
+        weekly_holder = QWidget()
+        weekly_holder.setLayout(weekly_row)
+        form2.addRow("", weekly_holder)
+
         self.warnings = QLineEdit("10, 5, 2")
         self.warnings.setPlaceholderText(tr("re.warn_placeholder"))
         form2.addRow(tr("re.warn_me"), self.warnings)
@@ -286,6 +299,9 @@ class RuleDialog(QDialog):
         if rule.session_limit_seconds:
             self.session_enabled.setChecked(True)
             self.session_minutes.setValue(max(1, rule.session_limit_seconds // 60))
+        if rule.weekly_limit_seconds:
+            self.weekly_enabled.setChecked(True)
+            self.weekly_hours.setValue(max(1, round(rule.weekly_limit_seconds / 3600)))
         self.warnings.setText(", ".join(str(w // 60) for w in rule.warning_seconds))
         index = self.action_combo.findData(rule.action)
         if index >= 0:
@@ -548,7 +564,9 @@ class RuleDialog(QDialog):
         daily = self.daily_minutes.value() * 60 if self.daily_enabled.isChecked() else None
         session = (self.session_minutes.value() * 60
                    if self.session_enabled.isChecked() else None)
-        if daily is None and session is None:
+        weekly = (self.weekly_hours.value() * 3600
+                  if self.weekly_enabled.isChecked() else None)
+        if daily is None and session is None and weekly is None:
             raise ValueError(tr("re.err_need_limits"))
 
         extra = tuple(
@@ -562,6 +580,7 @@ class RuleDialog(QDialog):
             mode=self.mode_combo.currentData(),
             daily_limit_seconds=daily,
             session_limit_seconds=session,
+            weekly_limit_seconds=weekly,
             warning_seconds=self._parse_warnings(),
             schedule=self._schedule_payload(),
             enabled=self.existing.enabled if self.existing else True,
@@ -595,6 +614,8 @@ class RuleDialog(QDialog):
                 target=rule.target,
                 daily=self._minutes_text(rule.daily_limit_seconds),
                 session=self._minutes_text(rule.session_limit_seconds),
+                weekly=(f"{rule.weekly_limit_seconds // 3600}h"
+                        if rule.weekly_limit_seconds else tr("re.none")),
                 action=action_label(rule),
                 mode=(tr("re.mode_strict_short") if rule.mode == Mode.STRICT
                       else tr("re.mode_normal_short")),

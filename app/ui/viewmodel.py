@@ -168,6 +168,8 @@ class RuleRow:
     #: the same as zero, so the delta line can stay honest on a fresh install.
     used_yesterday_seconds: int | None = None
     used_week_seconds: int = 0
+    #: "3h 20m of 10h this week" when the rule has a weekly limit, else "".
+    week_text: str = ""
 
     @property
     def subtitle(self) -> str:
@@ -240,6 +242,12 @@ def rule_rows(snapshot, now: datetime | None = None) -> list[RuleRow]:
             title=rule.target or rule.name,
             used_yesterday_seconds=yesterday.get(rule.id),
             used_week_seconds=int(week.get(rule.id or 0, 0)),
+            week_text=(
+                tr("card.week",
+                   used=format_duration(int(week.get(rule.id or 0, 0))),
+                   limit=format_duration(rule.weekly_limit_seconds))
+                if rule.weekly_limit_seconds is not None else ""
+            ),
         ))
     rows.sort(key=lambda row: (not row.enabled, -row.progress, row.name.lower()))
     return rows
@@ -310,6 +318,16 @@ class ReportRow:
     week_seconds: int
     limit_seconds: int | None
     enforced_count: int
+    weekly_limit_seconds: int | None = None
+
+    @property
+    def week_text(self) -> str:
+        """The seven-day total, with its weekly limit when the rule has one."""
+        text = format_duration(self.week_seconds)
+        if self.weekly_limit_seconds is None:
+            return text
+        return tr("report.week_of", used=text,
+                  limit=format_duration(self.weekly_limit_seconds))
 
     @property
     def yesterday_text(self) -> str:
@@ -366,6 +384,7 @@ def report_rows(snapshot) -> list[ReportRow]:
             week_seconds=week.get(rule_id, 0),
             limit_seconds=rule.daily_limit_seconds,
             enforced_count=enforced.get(rule_id, 0),
+            weekly_limit_seconds=rule.weekly_limit_seconds,
         ))
     rows.sort(key=lambda row: (-row.week_seconds, row.name.lower()))
     return rows

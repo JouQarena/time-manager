@@ -16,6 +16,7 @@ function formatDuration(seconds) {
 // (DAILY_LIMIT_REACHED, ...) are not shown to anyone.
 const REASON_TEXT = {
   DAILY_LIMIT_REACHED: "today's limit reached",
+  WEEKLY_LIMIT_REACHED: "this week's limit reached",
   SESSION_LIMIT_REACHED: "session limit reached",
   SCHEDULE_BLOCKED: "outside its schedule",
   MANUAL: "paused in Time Manager",
@@ -95,11 +96,21 @@ function renderRules(status) {
 
     item.appendChild(row);
 
+    // One bar per budget the rule actually has: the day, then the week.
+    const budgets = [];
     if (typeof rule.usedSeconds === "number" && rule.limitSeconds) {
+      budgets.push({ used: rule.usedSeconds, limit: rule.limitSeconds, label: "today" });
+    }
+    if (typeof rule.weeklyUsedSeconds === "number" && rule.weeklyLimitSeconds) {
+      budgets.push({
+        used: rule.weeklyUsedSeconds, limit: rule.weeklyLimitSeconds, label: "this week",
+      });
+    }
+    for (const budget of budgets) {
       const bar = document.createElement("div");
       bar.className = "bar";
       const fill = document.createElement("span");
-      const ratio = Math.min(1, rule.usedSeconds / rule.limitSeconds);
+      const ratio = Math.min(1, budget.used / budget.limit);
       fill.style.width = `${Math.round(ratio * 100)}%`;
       if (ratio >= 1) fill.className = "full";
       else if (ratio >= 0.8) fill.className = "high";
@@ -108,8 +119,8 @@ function renderRules(status) {
 
       const used = document.createElement("span");
       used.className = "used";
-      used.textContent = `${formatDuration(rule.usedSeconds)} of ` +
-        `${formatDuration(rule.limitSeconds)} today`;
+      used.textContent = `${formatDuration(budget.used)} of ` +
+        `${formatDuration(budget.limit)} ${budget.label}`;
       item.appendChild(used);
     }
     list.appendChild(item);

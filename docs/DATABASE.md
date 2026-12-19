@@ -24,6 +24,7 @@ this database — see `docs/PHASE7.md`.
 | executable | TEXT NULL | normalized exe, e.g. `leagueclient.exe` (apps/games) |
 | domain | TEXT NULL | normalized domain, e.g. `youtube.com` (websites) |
 | daily_limit_seconds | INTEGER NULL | NULL = no daily cap |
+| weekly_limit_seconds | INTEGER NULL | NULL = no weekly cap; a rolling seven days (the six before today plus today), 1..604800 s. Added in schema v4, which rebuilds the table once because SQLite cannot relax the "at least one limit" CHECK in place |
 | session_limit_seconds | INTEGER NULL | NULL = no session cap |
 | warning_seconds | TEXT NOT NULL DEFAULT `'[600,300,60]'` | JSON int array, seconds-before-limit |
 | action | TEXT NOT NULL | `BLOCK` \| `CLOSE` \| `WAIT_FOR_SESSION_END` \| `WARN_ONLY` |

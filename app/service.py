@@ -67,6 +67,9 @@ class RuleStatus:
     state: RuleState
     remaining_today: int | None
     remaining_session: int | None
+    #: Left in the rolling seven-day window; None when the rule has no weekly
+    #: limit at all.
+    remaining_week: int | None = None
     browsers_blocked: bool = False
 
     @property
@@ -729,6 +732,21 @@ class AgentService:
                 return snap
             rules = self.db.list_rules()
             day = snap.day
+            # Stored history, read once per snapshot: yesterday's total and
+            # the rolling seven days ending today (today included, because it
+            # is the same `daily_usage` row the dashboard already shows). Read
+            # before the rules loop so a weekly limit can report what is left.
+            try:
+                yesterday = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+                week_start = (date.fromisoformat(day) - timedelta(days=6)).isoformat()
+                snap.usage_yesterday = self.db.usage_by_rule_on(yesterday)
+                snap.usage_week = self.db.usage_by_rule_between(week_start, day)
+                snap.usage_days = self.db.usage_days(week_start, day)
+                snap.enforcement_week = self.db.enforcement_by_rule_between(
+                    week_start, day
+                )
+            except Exception:  # noqa: BLE001 - history must never break status
+                log.debug("Could not read usage history.", exc_info=True)
             for rule in rules:
                 assert rule.id is not None
                 used = (
@@ -752,26 +770,17 @@ class AgentService:
                     None if rule.session_limit_seconds is None
                     else max(0, rule.session_limit_seconds - session_used)
                 )
+                week_used = snap.usage_week.get(rule.id, 0)
+                remaining_week = (
+                    None if rule.weekly_limit_seconds is None
+                    else max(0, rule.weekly_limit_seconds - week_used)
+                )
                 snap.rules.append(RuleStatus(
                     rule=rule, used_seconds=used, session_seconds=session_used,
                     state=state, remaining_today=remaining_today,
                     remaining_session=remaining_session,
+                    remaining_week=remaining_week,
                 ))
-
-            # Stored history, read once per snapshot: yesterday's total and
-            # the rolling seven days ending today (today included, because it
-            # is the same `daily_usage` row the dashboard already shows).
-            try:
-                yesterday = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
-                week_start = (date.fromisoformat(day) - timedelta(days=6)).isoformat()
-                snap.usage_yesterday = self.db.usage_by_rule_on(yesterday)
-                snap.usage_week = self.db.usage_by_rule_between(week_start, day)
-                snap.usage_days = self.db.usage_days(week_start, day)
-                snap.enforcement_week = self.db.enforcement_by_rule_between(
-                    week_start, day
-                )
-            except Exception:  # noqa: BLE001 - history must never break status
-                log.debug("Could not read usage history.", exc_info=True)
 
             if self.pause_ctl is not None:
                 state = self.pause_ctl.state(rules)

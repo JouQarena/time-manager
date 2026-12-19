@@ -77,6 +77,20 @@ random UUID the extension generates once and persists in `chrome.storage`.
 {"type":"HEARTBEAT","browser":"chrome","browser_id":"uuid4","timestamp":1726900000000}
 ```
 
+### `website_rules` entries (in `WELCOME` / `RULE_UPDATE`)
+```json
+{"domain":"youtube.com","blocked":false,"reason":"UNBLOCKED",
+ "remaining_seconds":840,"used_seconds":960,"limit_seconds":1800,
+ "weekly_remaining_seconds":30000,"weekly_used_seconds":10200,
+ "weekly_limit_seconds":36000,"schedule":null}
+```
+- `domain`, `blocked`, `remaining_seconds` are the contract; the rest are
+  additive v1 fields an older extension can ignore.
+- `reason` is one of `UNBLOCKED`, `DAILY_LIMIT_REACHED`,
+  `WEEKLY_LIMIT_REACHED`, `SESSION_LIMIT_REACHED`, `SCHEDULE_BLOCKED`.
+- The `weekly_*` numbers are the rolling seven-day window (the six days before
+  today plus today). They are `null` when the rule has no weekly limit.
+
 ### `BLOCK_QUERY` (extension asks "is this domain blocked right now?")
 ```json
 {"type":"BLOCK_QUERY","browser":"chrome","browser_id":"uuid4","domain":"youtube.com","timestamp":1726900000000}

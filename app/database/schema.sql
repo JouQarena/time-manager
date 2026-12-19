@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS rules (
     domain               TEXT NULL,
     daily_limit_seconds  INTEGER NULL CHECK (daily_limit_seconds IS NULL OR (daily_limit_seconds > 0 AND daily_limit_seconds <= 86400)),
     session_limit_seconds INTEGER NULL CHECK (session_limit_seconds IS NULL OR (session_limit_seconds > 0 AND session_limit_seconds <= 86400)),
+    weekly_limit_seconds INTEGER NULL CHECK (weekly_limit_seconds IS NULL OR (weekly_limit_seconds > 0 AND weekly_limit_seconds <= 604800)),
     warning_seconds      TEXT NOT NULL DEFAULT '[600,300,60]',
     action               TEXT NOT NULL CHECK (action IN ('BLOCK','CLOSE','WAIT_FOR_SESSION_END','WARN_ONLY')),
     mode                 TEXT NOT NULL CHECK (mode IN ('NORMAL','STRICT')),
@@ -25,7 +26,8 @@ CREATE TABLE IF NOT EXISTS rules (
     enabled              INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
     created_at           TEXT NOT NULL,
     updated_at           TEXT NOT NULL,
-    CHECK (daily_limit_seconds IS NOT NULL OR session_limit_seconds IS NOT NULL)
+    CHECK (daily_limit_seconds IS NOT NULL OR session_limit_seconds IS NOT NULL
+           OR weekly_limit_seconds IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_rules_type ON rules(type);
 CREATE INDEX IF NOT EXISTS idx_rules_enabled ON rules(enabled);

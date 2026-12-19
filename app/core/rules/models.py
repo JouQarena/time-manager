@@ -27,6 +27,9 @@ class Rule:
     domain: str | None = None  # normalized, e.g. "youtube.com"
     daily_limit_seconds: int | None = None
     session_limit_seconds: int | None = None
+    #: A rolling seven-day budget: the six days before today plus today. A
+    #: rule may carry it alone or next to a daily/session limit.
+    weekly_limit_seconds: int | None = None
     warning_seconds: tuple[int, ...] = (600, 300, 60)
     schedule: Schedule | None = None  # None = always active
     enabled: bool = True
@@ -87,8 +90,15 @@ class Rule:
         ):
             if value is not None and (value <= 0 or value > 24 * 3600):
                 raise ValueError(f"{label} must be 1..86400 seconds or None.")
-        if self.daily_limit_seconds is None and self.session_limit_seconds is None:
-            raise ValueError("At least one of daily/session limit must be set.")
+        if self.weekly_limit_seconds is not None and (
+            self.weekly_limit_seconds <= 0 or self.weekly_limit_seconds > 7 * 24 * 3600
+        ):
+            raise ValueError("weekly_limit_seconds must be 1..604800 seconds or None.")
+        if (self.daily_limit_seconds is None and self.session_limit_seconds is None
+                and self.weekly_limit_seconds is None):
+            raise ValueError(
+                "At least one of daily/session/weekly limit must be set."
+            )
 
         cleaned: list[int] = []
         for w in self.warning_seconds or ():
@@ -120,6 +130,7 @@ class Rule:
             "domain": self.domain,
             "daily_limit_seconds": self.daily_limit_seconds,
             "session_limit_seconds": self.session_limit_seconds,
+            "weekly_limit_seconds": self.weekly_limit_seconds,
             "warning_seconds": json.dumps(list(self.warning_seconds)),
             "action": self.action.value,
             "mode": self.mode.value,
@@ -143,6 +154,7 @@ class Rule:
             domain=d.get("domain"),
             daily_limit_seconds=d.get("daily_limit_seconds"),
             session_limit_seconds=d.get("session_limit_seconds"),
+            weekly_limit_seconds=d.get("weekly_limit_seconds"),
             warning_seconds=tuple(json.loads(d.get("warning_seconds") or "[]")),
             schedule=parse_schedule(d.get("schedule")),
             enabled=bool(d.get("enabled", 1)),

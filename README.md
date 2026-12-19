@@ -79,7 +79,7 @@ python -m app.main --show-extension-path    # where the extension lives
 
 | Area | Details |
 | --- | --- |
-| **App rules** | Daily + session limits, warnings at configurable thresholds, graceful close → forced close, relaunch prevention, schedules (days + time windows), foreground-only accounting. |
+| **App rules** | Daily, per-session and weekly limits (a rolling seven days), warnings at configurable thresholds, graceful close → forced close, relaunch prevention, schedules (days + time windows), foreground-only accounting. |
 | **Website rules** | Domain-normalized matching, counts only the active+focused tab, in-extension block page with reset time, background tabs/minimized browsers never count. |
 | **Game rules** | Fail-safe session detectors for League of Legends, VALORANT, R.E.P.O. and Teamfight Tactics, a limit reached mid-match **waits for the match to end**, never interrupts. Drop-in detector plugins for other games. |
 | **Strict mode** | Per-rule: relaunch prevention every tick, autostart repair, immunity to pause, usage that survives database tampering. |

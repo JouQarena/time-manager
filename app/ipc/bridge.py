@@ -20,7 +20,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from app import __version__ as AGENT_VERSION
 from app.core.clock import Clock
@@ -111,6 +111,13 @@ class AgentBridge:
             None if rule.daily_limit_seconds is None
             else max(0, rule.daily_limit_seconds - used)
         )
+        # The rolling seven-day window, from stored history plus today.
+        week_used = None
+        week_remaining = None
+        if rule.weekly_limit_seconds is not None:
+            first = (date.fromisoformat(day) - timedelta(days=6)).isoformat()
+            week_used = int(self.db.usage_by_rule_between(first, day).get(rule.id, 0))
+            week_remaining = max(0, rule.weekly_limit_seconds - week_used)
 
         reason = "UNBLOCKED"
         blocked = False
@@ -127,6 +134,8 @@ class AgentBridge:
             # same signal the desktop UI shows.
             if enforced_today or (remaining == 0 and remaining is not None):
                 blocked, reason = True, "DAILY_LIMIT_REACHED"
+            elif week_remaining == 0:
+                blocked, reason = True, "WEEKLY_LIMIT_REACHED"
 
         return {
             "domain": rule.domain,
@@ -135,6 +144,10 @@ class AgentBridge:
             "remaining_seconds": remaining,
             "used_seconds": used,
             "limit_seconds": rule.daily_limit_seconds,
+            # Additive v1 fields (docs/PROTOCOL.md): the seven-day window.
+            "weekly_remaining_seconds": week_remaining,
+            "weekly_used_seconds": week_used,
+            "weekly_limit_seconds": rule.weekly_limit_seconds,
             "schedule": rule.schedule.to_json() if rule.schedule else None,
         }
 

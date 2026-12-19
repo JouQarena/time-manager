@@ -21,8 +21,47 @@ from app.core.types import RuleState
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 _SCHEMA_SQL = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
+
+# v4 (weekly limits): SQLite cannot relax a table CHECK in place, so an
+# existing `rules` table is rebuilt once. Column order, defaults and indexes are
+# identical to schema.sql; only `weekly_limit_seconds` and the "at least one
+# limit" CHECK change. Foreign keys are switched off for the swap (the tables
+# that reference rules keep their rows and re-point at the renamed table).
+_RULES_V4_REBUILD = """
+CREATE TABLE rules_v4 (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                 TEXT NOT NULL,
+    type                 TEXT NOT NULL CHECK (type IN ('APPLICATION','GAME','WEBSITE')),
+    target               TEXT NOT NULL,
+    executable           TEXT NULL,
+    extra_executables    TEXT NOT NULL DEFAULT '[]',
+    domain               TEXT NULL,
+    daily_limit_seconds  INTEGER NULL CHECK (daily_limit_seconds IS NULL OR (daily_limit_seconds > 0 AND daily_limit_seconds <= 86400)),
+    session_limit_seconds INTEGER NULL CHECK (session_limit_seconds IS NULL OR (session_limit_seconds > 0 AND session_limit_seconds <= 86400)),
+    weekly_limit_seconds INTEGER NULL CHECK (weekly_limit_seconds IS NULL OR (weekly_limit_seconds > 0 AND weekly_limit_seconds <= 604800)),
+    warning_seconds      TEXT NOT NULL DEFAULT '[600,300,60]',
+    action               TEXT NOT NULL CHECK (action IN ('BLOCK','CLOSE','WAIT_FOR_SESSION_END','WARN_ONLY')),
+    mode                 TEXT NOT NULL CHECK (mode IN ('NORMAL','STRICT')),
+    schedule             TEXT NULL,
+    enabled              INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL,
+    CHECK (daily_limit_seconds IS NOT NULL OR session_limit_seconds IS NOT NULL
+           OR weekly_limit_seconds IS NOT NULL)
+);
+INSERT INTO rules_v4 (id, name, type, target, executable, extra_executables, domain,
+                      daily_limit_seconds, session_limit_seconds, warning_seconds,
+                      action, mode, schedule, enabled, created_at, updated_at)
+     SELECT id, name, type, target, executable, extra_executables, domain,
+            daily_limit_seconds, session_limit_seconds, warning_seconds,
+            action, mode, schedule, enabled, created_at, updated_at FROM rules;
+DROP TABLE rules;
+ALTER TABLE rules_v4 RENAME TO rules;
+CREATE INDEX IF NOT EXISTS idx_rules_type ON rules(type);
+CREATE INDEX IF NOT EXISTS idx_rules_enabled ON rules(enabled);
+"""
 
 DEFAULT_SETTINGS: dict[str, object] = {
     "monitoring_interval": 1.0,
@@ -141,12 +180,38 @@ class Database:
         self._conn.executescript(_SCHEMA_SQL)
         row = self._conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()
         current = row["v"] if row and row["v"] is not None else 0
+        if current < 4:
+            self._migrate_rules_weekly()
         if current < SCHEMA_VERSION:
             self._conn.execute(
                 "INSERT OR REPLACE INTO schema_version(version, applied_at) VALUES(?, ?)",
                 (SCHEMA_VERSION, utcnow_iso()),
             )
         self._conn.commit()
+
+    def _migrate_rules_weekly(self) -> None:
+        """v3 -> v4: give `rules` its weekly limit and relax the limit CHECK.
+
+        Idempotent: a fresh database already has the column, so this returns
+        immediately. Existing rows keep their ids (usage and enforcement rows
+        reference them), and a rebuild happens inside one transaction with
+        foreign keys off, which is the order SQLite documents for this.
+        """
+        assert self._conn is not None
+        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(rules)")}
+        if "weekly_limit_seconds" in columns:
+            return
+        log.info("Migrating the rules table to schema v4 (weekly limits).")
+        self._conn.commit()
+        self._conn.execute("PRAGMA foreign_keys=OFF")
+        try:
+            self._conn.executescript(_RULES_V4_REBUILD)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        finally:
+            self._conn.execute("PRAGMA foreign_keys=ON")
 
     def _seed_settings(self) -> None:
         assert self._conn is not None
@@ -164,11 +229,11 @@ class Database:
             row = rule.to_row()
             cur = self.conn.execute(
                 """INSERT INTO rules(name,type,target,executable,extra_executables,domain,
-                   daily_limit_seconds,session_limit_seconds,warning_seconds,action,mode,
-                   schedule,enabled,created_at,updated_at)
+                   daily_limit_seconds,session_limit_seconds,weekly_limit_seconds,
+                   warning_seconds,action,mode,schedule,enabled,created_at,updated_at)
                    VALUES(:name,:type,:target,:executable,:extra_executables,:domain,
-                   :daily_limit_seconds,:session_limit_seconds,:warning_seconds,:action,:mode,
-                   :schedule,:enabled,:now,:now)""",
+                   :daily_limit_seconds,:session_limit_seconds,:weekly_limit_seconds,
+                   :warning_seconds,:action,:mode,:schedule,:enabled,:now,:now)""",
                 {**row, "now": utcnow_iso()},
             )
             self.conn.commit()
@@ -185,6 +250,7 @@ class Database:
                 """UPDATE rules SET name=:name,type=:type,target=:target,executable=:executable,
                    extra_executables=:extra_executables,domain=:domain,
                    daily_limit_seconds=:daily_limit_seconds,session_limit_seconds=:session_limit_seconds,
+                   weekly_limit_seconds=:weekly_limit_seconds,
                    warning_seconds=:warning_seconds,action=:action,mode=:mode,schedule=:schedule,
                    enabled=:enabled,updated_at=:now WHERE id=:id""",
                 {**row, "now": utcnow_iso()},

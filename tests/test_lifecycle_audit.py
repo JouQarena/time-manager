@@ -17,7 +17,7 @@ def env(tmp_path):
 
 def test_schema_v3_creates_agent_audit(env):
     db, _ = env
-    assert SCHEMA_VERSION == 3
+    assert SCHEMA_VERSION >= 3  # v4 adds weekly limits on top of this table
     row = db.conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='agent_audit'"
     ).fetchone()

@@ -149,6 +149,14 @@ export function parseRules(websiteRules) {
         typeof entry.remaining_seconds === "number" ? entry.remaining_seconds : null,
       usedSeconds: typeof entry.used_seconds === "number" ? entry.used_seconds : null,
       limitSeconds: typeof entry.limit_seconds === "number" ? entry.limit_seconds : null,
+      // The rolling seven-day window (additive v1 fields; null when the rule
+      // has no weekly limit, or when an older agent does not send them).
+      weeklyRemainingSeconds: typeof entry.weekly_remaining_seconds === "number"
+        ? entry.weekly_remaining_seconds : null,
+      weeklyUsedSeconds: typeof entry.weekly_used_seconds === "number"
+        ? entry.weekly_used_seconds : null,
+      weeklyLimitSeconds: typeof entry.weekly_limit_seconds === "number"
+        ? entry.weekly_limit_seconds : null,
       schedule: entry.schedule ?? null,
       reason: typeof entry.reason === "string" ? entry.reason : "UNBLOCKED",
     });

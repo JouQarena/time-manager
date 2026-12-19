@@ -138,7 +138,7 @@ class ReportsPage(QWidget):
             cells = (
                 viewmodel.format_duration(row.today_seconds),
                 row.yesterday_text,
-                viewmodel.format_duration(row.week_seconds),
+                row.week_text,
                 str(row.enforced_count) if row.enforced_count else "-",
             )
             for offset, text in enumerate(cells, start=1):

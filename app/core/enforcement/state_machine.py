@@ -28,6 +28,7 @@ class TickInput:
     warned_thresholds: frozenset[int] = frozenset()
     stored_day: str | None = None  # local YYYY-MM-DD the stored state belongs to
     today_day: str | None = None  # current local YYYY-MM-DD
+    week_used_seconds: int = 0  # the six days before today plus today
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class Decision:
     user_message: str = ""
     remaining_today: int | None = None
     remaining_session: int | None = None
+    remaining_week: int | None = None
 
 
 def _remaining(limit: int | None, used: int) -> int | None:
@@ -71,6 +73,7 @@ def tick(inp: TickInput) -> Decision:
 
     remaining_today = _remaining(rule.daily_limit_seconds, inp.today_used_seconds)
     remaining_session = _remaining(rule.session_limit_seconds, inp.session_used_seconds)
+    remaining_week = _remaining(rule.weekly_limit_seconds, inp.week_used_seconds)
 
     # --- Limit reached? ------------------------------------------------------
     reason = LimitReason.NONE
@@ -78,13 +81,16 @@ def tick(inp: TickInput) -> Decision:
         reason = LimitReason.DAILY_LIMIT_REACHED
     elif rule.session_limit_seconds is not None and inp.session_used_seconds >= rule.session_limit_seconds:
         reason = LimitReason.SESSION_LIMIT_REACHED
+    elif rule.weekly_limit_seconds is not None and inp.week_used_seconds >= rule.weekly_limit_seconds:
+        reason = LimitReason.WEEKLY_LIMIT_REACHED
 
     if reason != LimitReason.NONE:
-        return _resolve_limit(rule, stored_state, reason, remaining_today, remaining_session, inp)
+        return _resolve_limit(rule, stored_state, reason, remaining_today,
+                              remaining_session, inp, remaining_week)
 
-    # --- Warnings (daily and session horizons, fire once per threshold) ------
+    # --- Warnings (daily, session and weekly horizons; once per threshold) ---
     fire: list[int] = []
-    for horizon in (remaining_today, remaining_session):
+    for horizon in (remaining_today, remaining_session, remaining_week):
         if horizon is None:
             continue
         for w in rule.warning_seconds:
@@ -100,6 +106,7 @@ def tick(inp: TickInput) -> Decision:
             user_message=f"{rule.name}: {w_txt} remaining.",
             remaining_today=remaining_today,
             remaining_session=remaining_session,
+            remaining_week=remaining_week,
         )
 
     # --- Stable states --------------------------------------------------------
@@ -112,17 +119,19 @@ def tick(inp: TickInput) -> Decision:
         return Decision(
             new_state=state, reason=LimitReason.NONE,
             remaining_today=remaining_today, remaining_session=remaining_session,
+            remaining_week=remaining_week,
         )
     if stored_state == RuleState.WAITING_FOR_SESSION_END:
         # Limit was hit earlier but usage now reads below limit (e.g. clock
         # wobble): re-resolve rather than silently clearing.
         return _resolve_limit(
             rule, stored_state, LimitReason.DAILY_LIMIT_REACHED,
-            remaining_today, remaining_session, inp,
+            remaining_today, remaining_session, inp, remaining_week,
         )
     return Decision(
         new_state=stored_state, reason=LimitReason.NONE,
         remaining_today=remaining_today, remaining_session=remaining_session,
+        remaining_week=remaining_week,
     )
 
 
@@ -133,9 +142,15 @@ def _resolve_limit(
     remaining_today: int | None,
     remaining_session: int | None,
     inp: TickInput,
+    remaining_week: int | None = None,
 ) -> Decision:
-    base = dict(remaining_today=remaining_today, remaining_session=remaining_session, reason=reason)
-    limit_word = "Daily" if reason == LimitReason.DAILY_LIMIT_REACHED else "Session"
+    base = dict(remaining_today=remaining_today, remaining_session=remaining_session,
+                remaining_week=remaining_week, reason=reason)
+    limit_word = {
+        LimitReason.DAILY_LIMIT_REACHED: "Daily",
+        LimitReason.SESSION_LIMIT_REACHED: "Session",
+        LimitReason.WEEKLY_LIMIT_REACHED: "Weekly",
+    }.get(reason, "Daily")
 
     if rule.action == Action.WARN_ONLY:
         return Decision(

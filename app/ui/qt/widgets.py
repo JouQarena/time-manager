@@ -153,6 +153,11 @@ class RuleCard(QFrame):
 
         self.footnote = label(row.session_text, "CardSub")
         body.addWidget(self.footnote)
+        # Only present when the rule has a weekly limit: no empty line for
+        # rules that do not have one.
+        self.week = label(row.week_text, "CardSub")
+        self.week.setVisible(bool(row.week_text))
+        body.addWidget(self.week)
         outer.addLayout(body, 1)
 
         self.edit_button.clicked.connect(lambda: self.edit_requested.emit(self.rule_id))
@@ -173,6 +178,8 @@ class RuleCard(QFrame):
         self.footnote.setText(
             row.session_text + (tr("card.paused_suffix") if row.paused else "")
         )
+        self.week.setText(row.week_text)
+        self.week.setVisible(bool(row.week_text))
         percent = int(round(row.progress * 100))
         self.percent.setText(f"{percent}%")
         self.progress.setValue(percent)

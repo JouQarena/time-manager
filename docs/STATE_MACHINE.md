@@ -57,6 +57,7 @@ The monitoring loop feeds it events; it emits *decisions* the adapters execute.
 TickInput(
     rule,                    # limits, action, mode, warnings, schedule
     today_used_seconds,      # from daily_usage (+ open session heartbeat)
+    week_used_seconds,       # six stored days + today (rolling seven-day window)
     session_used_seconds,    # current continuous session
     target_active_now,       # foreground / tab-active right now
     in_game_session,         # None=unknown/not-a-game, True/False
@@ -74,7 +75,8 @@ Decision(
     new_state,               # state to persist
     warnings_to_fire,        # e.g. [300, 60] newly crossed thresholds
     action_to_execute,       # None | CLOSE_APP | BLOCK_WEBSITE | PREVENT_LAUNCH | NOTIFY_ONLY
-    reason,                  # DAILY_LIMIT_REACHED | SESSION_LIMIT_REACHED | SCHEDULE_BLOCKED | ...
+    reason,                  # DAILY_LIMIT_REACHED | SESSION_LIMIT_REACHED |
+                             # WEEKLY_LIMIT_REACHED | SCHEDULE_BLOCKED | ...
     user_message,            # ready-to-display notification text
 )
 ```

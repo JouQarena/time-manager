@@ -13,6 +13,7 @@ status for the UI.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from app.core.clock import Clock
@@ -44,6 +45,7 @@ class RuleOutcome:
     session_used_seconds: int  # continuous open session (0 when idle)
     session_id: int | None
     tracked_active: bool
+    week_used_seconds: int = 0  # the six stored days before today + today
 
 
 class RuleEngine:
@@ -60,10 +62,27 @@ class RuleEngine:
         #: Phase 7: usage floors for STRICT rules (None = feature off).
         self._floor = floor
 
+    def _week_before_today(self, rules: list[Rule], today: str) -> dict[int, int]:
+        """Stored seconds per rule for the six days before today.
+
+        Today's share comes from the tracker (exact, including the open
+        session), so a weekly limit is a rolling seven-day window: the six
+        stored days plus what is being used right now.
+        """
+        if not any(rule.weekly_limit_seconds is not None for rule in rules):
+            return {}
+        first = (date.fromisoformat(today) - timedelta(days=6)).isoformat()
+        yesterday = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+        return self._db.usage_by_rule_between(first, yesterday)
+
+
     def tick(self, activities: dict[int, ActivityInput]) -> list[RuleOutcome]:
         now_local = self._clock.local_now()
         today = local_day_str(now_local)
         rules = [r for r in self._db.list_rules() if r.id is not None]
+        # Weekly limits read six days of stored history once per tick, and only
+        # when some rule actually has one.
+        week_before_today = self._week_before_today(rules, today)
 
         effective: dict[int, Activity] = {}
         for rule in rules:
@@ -93,6 +112,7 @@ class RuleEngine:
                 # cannot grant free time.
                 self._floor.observe(rule.id, today, today_used)
                 today_used = self._floor.raise_for(rule, today, today_used)
+            week_used = week_before_today.get(rule.id, 0) + today_used
 
             stored = self._db.get_state(rule.id)
             if stored is None:
@@ -105,6 +125,7 @@ class RuleEngine:
                     rule=rule,
                     today_used_seconds=today_used,
                     session_used_seconds=session_used,
+                    week_used_seconds=week_used,
                     target_active_now=inp.active,
                     in_game_session=inp.in_game_session,
                     detector_confident=inp.detector_confident,
@@ -124,6 +145,7 @@ class RuleEngine:
                     decision=decision,
                     today_used_seconds=today_used,
                     session_used_seconds=session_used,
+                    week_used_seconds=week_used,
                     session_id=session_id,
                     tracked_active=tracked,
                 )
