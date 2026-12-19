@@ -92,3 +92,9 @@ cannot silently regress.
 5. Under RTL a progress bar fills from the right (`sync_bar_direction`), and
    every table column carries a minimum width, because a grid clips its last
    column when the layout is mirrored.
+6. A spin box shows its value and its unit, not a platform stepper: drawn
+   inside a themed, rounded field the stepper lands half outside the border
+   as two hairlines, which reads as an empty box with a stray mark. Typing,
+   the arrow keys and the wheel still change the value, and a combo keeps the
+   slot its drop-down arrow needs (`padding-right`), or the arrow is clipped
+   the same way.

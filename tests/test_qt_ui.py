@@ -529,6 +529,40 @@ def test_rule_dialog_fits_small_screens(qapp):
         dialog.deleteLater()
 
 
+def test_rule_editor_limit_fields_show_their_value(qapp):
+    """Field report: the limit fields read as empty boxes with a stray mark.
+    Each one must carry its value and its unit inside a field wide enough for
+    them, in both languages."""
+    from app.i18n import current_language
+    from app.ui.qt.language import language_manager
+    from app.ui.qt.rule_editor import RuleDialog
+
+    active = current_language()
+    try:
+        for language in ("en", "ar"):
+            language_manager().apply(language, notify=False)
+            qapp.processEvents()
+            dialog = RuleDialog()
+            try:
+                dialog.daily_minutes.setValue(90)
+                dialog.session_minutes.setValue(45)
+                dialog.weekly_hours.setValue(8)
+                dialog.show()
+                qapp.processEvents()
+                for spin in (dialog.daily_minutes, dialog.session_minutes,
+                             dialog.weekly_hours):
+                    assert spin.suffix().strip(), language
+                    assert spin.text().strip(), language
+                    needed = (spin.fontMetrics().horizontalAdvance(spin.text())
+                              + spin.fontMetrics().horizontalAdvance(spin.suffix())
+                              + 20)
+                    assert spin.width() >= needed, (language, spin.width(), needed)
+            finally:
+                dialog.deleteLater()
+    finally:
+        language_manager().apply(active, notify=False)
+
+
 def test_rule_editor_mode_chips_are_readable_at_the_default_size(qapp):
     """Field report: at the default window height the mode control (the
     Normal/Strict choice, the one thing the mockup is about) sat exactly on

@@ -350,8 +350,21 @@ QLineEdit, QSpinBox, QComboBox, QPlainTextEdit, QTimeEdit {{
     border-radius: {control}px; padding: 6px 8px;
     selection-background-color: {t.accent}; selection-color: {t.accent_text};
 }}
+
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus,
 QTimeEdit:focus {{ border: {border}px solid {t.accent}; }}
+/* A platform stepper drawn inside a themed, rounded field lands half outside
+   the border: two hairlines on the edge, which reads as an empty box with a
+   stray mark. The field shows its value and its unit instead; typing, the
+   arrow keys and the wheel still change it. */
+QSpinBox::up-button, QSpinBox::down-button,
+QTimeEdit::up-button, QTimeEdit::down-button {{
+    width: 0; border: 0; background: transparent;
+}}
+/* Leave room for the platform's own drop-down button: styled by QSS but
+   given no slot, it draws half outside the field's rounded border as a
+   hairline bracket, which reads as a stray mark rather than an arrow. */
+QComboBox {{ padding-right: 24px; }}
 QComboBox QAbstractItemView {{
     background: {t.input_bg}; border: {border}px solid {t.line};
     selection-background-color: {t.accent};
