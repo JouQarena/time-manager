@@ -344,6 +344,16 @@ QPushButton#Ghost {{
 QPushButton#Ghost:hover {{ background: {t.surface_alt}; }}
 QPushButton#Danger {{ background: {t.danger}; color: {t.danger_text}; }}
 QPushButton#Danger:hover {{ background: {t.danger_hover}; }}
+/* The remove-window button is a glyph in a small box: no padding, or the
+   glyph has no room and the button reads as an empty square. */
+QPushButton#WindowRemove {{
+    background: transparent; border: {border}px solid {t.line};
+    color: {t.text_dim}; padding: 0; font-size: 14px;
+    border-radius: {control}px;
+}}
+QPushButton#WindowRemove:hover {{
+    background: {t.surface_alt}; color: {t.text};
+}}
 
 QLineEdit, QSpinBox, QComboBox, QPlainTextEdit, QTimeEdit {{
     background: {t.input_bg}; border: {border}px solid {t.line};
@@ -353,18 +363,19 @@ QLineEdit, QSpinBox, QComboBox, QPlainTextEdit, QTimeEdit {{
 
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus,
 QTimeEdit:focus {{ border: {border}px solid {t.accent}; }}
-/* A platform stepper drawn inside a themed, rounded field lands half outside
-   the border: two hairlines on the edge, which reads as an empty box with a
-   stray mark. The field shows its value and its unit instead; typing, the
-   arrow keys and the wheel still change it. */
+/* A platform stepper or drop-down arrow drawn inside a themed, rounded field
+   lands half outside the border: two hairlines or a bracket on the edge,
+   which reads as a stray mark and makes the field look unlike every other
+   input. The stylesheet removes both; the widgets draw the one mark that
+   belongs there, a chevron on the reading edge (see widgets.ComboBox). */
 QSpinBox::up-button, QSpinBox::down-button,
-QTimeEdit::up-button, QTimeEdit::down-button {{
+QTimeEdit::up-button, QTimeEdit::down-button,
+QComboBox::drop-down {{
     width: 0; border: 0; background: transparent;
 }}
-/* Leave room for the platform's own drop-down button: styled by QSS but
-   given no slot, it draws half outside the field's rounded border as a
-   hairline bracket, which reads as a stray mark rather than an arrow. */
-QComboBox {{ padding-right: 24px; }}
+/* Room for that chevron, on the side the reading starts from. */
+QComboBox {{ padding: 6px 22px 6px 8px; }}
+QComboBox[rtl="true"] {{ padding: 6px 8px 6px 22px; }}
 QComboBox QAbstractItemView {{
     background: {t.input_bg}; border: {border}px solid {t.line};
     selection-background-color: {t.accent};

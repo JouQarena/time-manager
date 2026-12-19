@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPixmap
+from typing import TypeVar
+
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QApplication,
     QButtonGroup,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -71,6 +75,82 @@ def sync_bar_direction(bar: QProgressBar) -> None:
     app = QApplication.instance()
     rtl = app is not None and app.layoutDirection() == Qt.RightToLeft
     bar.setInvertedAppearance(rtl)
+
+
+SpinT = TypeVar("SpinT", bound=QAbstractSpinBox)
+
+
+def plain_field(widget: SpinT) -> SpinT:
+    """Drop the platform stepper from a number field.
+
+    The stepper is painted inside the themed field, so it lands half outside
+    the rounded border: two hairlines on the edge that read as a stray mark
+    and make the field look unlike every other input. The value and its unit
+    are the control; typing, the arrow keys and the wheel still change it.
+    """
+    widget.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+    return widget
+
+
+def match_input_height(reference: QWidget, *others: QWidget) -> int:
+    """Give every field the height the plain text fields already have.
+
+    Qt's own hint for a number field reserves room for a stepper, and a combo's
+    for its arrow, so those boxes come out a few pixels taller than the text
+    fields beside them: the form reads as misaligned even where the border is
+    identical. One measurement, one height, every field.
+    """
+    height = reference.sizeHint().height()
+    for widget in others:
+        widget.setFixedHeight(height)
+    return height
+
+
+class ComboBox(QComboBox):
+    """A combo box that draws its own chevron on the reading edge.
+
+    The platform drop-down button cannot be themed: painted inside the themed
+    field it sits half outside the rounded border and reads as a clipped
+    bracket in every theme and both directions. The stylesheet removes it and
+    the arrow is drawn here from the theme's own text colour, so the mark is
+    identical in every theme and flips with the layout direction.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._sync_direction()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.LayoutDirectionChange:
+            self._sync_direction()
+
+    def _sync_direction(self) -> None:
+        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        self.setProperty("rtl", "true" if rtl else "false")
+        repolish(self)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        from app.ui.qt import theme
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        pen = QPen(QColor(theme.active().text_dim))
+        pen.setWidthF(1.4)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        rtl = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        x = 11.0 if rtl else self.width() - 11.0
+        y = self.height() / 2.0
+        arm = 3.4
+        path = QPainterPath()
+        path.moveTo(x - arm, y - arm / 2)
+        path.lineTo(x, y + arm / 2)
+        path.lineTo(x + arm, y - arm / 2)
+        painter.drawPath(path)
+        painter.end()
 
 
 class SegmentedControl(QWidget):

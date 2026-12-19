@@ -563,6 +563,77 @@ def test_rule_editor_limit_fields_show_their_value(qapp):
         language_manager().apply(active, notify=False)
 
 
+def test_rule_editor_fields_share_one_height(qapp):
+    """Field report: the limit fields looked unlike the fields beside them.
+    Every input in the dialog now takes one measured height, so a limit field
+    is the same shape as the name field, in both languages."""
+    from app.i18n import current_language
+    from app.ui.qt.language import language_manager
+    from app.ui.qt.rule_editor import RuleDialog
+
+    active = current_language()
+    try:
+        for language in ("en", "ar"):
+            language_manager().apply(language, notify=False)
+            dialog = RuleDialog()
+            try:
+                dialog.show()
+                qapp.processEvents()
+                fields = (dialog.name, dialog.type_combo, dialog.game_combo,
+                          dialog.target, dialog.extra, dialog.daily_minutes,
+                          dialog.session_minutes, dialog.weekly_hours,
+                          dialog.warnings, dialog.action_combo,
+                          dialog.days_combo)
+                heights = {field.height() for field in fields}
+                assert len(heights) == 1, (language, heights)
+            finally:
+                dialog.deleteLater()
+    finally:
+        language_manager().apply(active, notify=False)
+
+
+def test_rule_editor_combo_draws_its_own_arrow(qapp):
+    """Field report: the drop-down arrow read as a clipped bracket on the field
+    edge in every theme. The platform button cannot be themed, so the widget
+    draws the chevron itself: a mark must exist inside the field on the
+    reading edge, in every theme and both directions."""
+    from app.i18n import current_language
+    from app.ui.qt.appearance import appearance_manager
+    from app.ui.qt.language import language_manager
+    from app.ui.qt.rule_editor import RuleDialog
+
+    active_language = current_language()
+    active_theme = appearance_manager().choice()
+    try:
+        for name in ("airy", "navy", "fluent"):
+            appearance_manager().apply(name, notify=False)
+            for language, rtl in (("en", False), ("ar", True)):
+                language_manager().apply(language, notify=False)
+                dialog = RuleDialog()
+                try:
+                    dialog.show()
+                    qapp.processEvents()
+                    image = dialog.type_combo.grab().toImage()
+                    band = 22
+                    x0 = 0 if rtl else image.width() - band
+                    background = image.pixelColor(x0 + (band - 3 if rtl else 2),
+                                                  image.height() // 2)
+                    marks = 0
+                    for y in range(image.height()):
+                        for x in range(x0, x0 + band):
+                            colour = image.pixelColor(x, y)
+                            if (abs(colour.red() - background.red())
+                                    + abs(colour.green() - background.green())
+                                    + abs(colour.blue() - background.blue())) > 90:
+                                marks += 1
+                    assert marks > 10, (name, language, marks)
+                finally:
+                    dialog.deleteLater()
+    finally:
+        language_manager().apply(active_language, notify=False)
+        appearance_manager().apply(active_theme, notify=False)
+
+
 def test_rule_editor_mode_chips_are_readable_at_the_default_size(qapp):
     """Field report: at the default window height the mode control (the
     Normal/Strict choice, the one thing the mockup is about) sat exactly on

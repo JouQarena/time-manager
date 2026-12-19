@@ -92,9 +92,14 @@ cannot silently regress.
 5. Under RTL a progress bar fills from the right (`sync_bar_direction`), and
    every table column carries a minimum width, because a grid clips its last
    column when the layout is mirrored.
-6. A spin box shows its value and its unit, not a platform stepper: drawn
-   inside a themed, rounded field the stepper lands half outside the border
-   as two hairlines, which reads as an empty box with a stray mark. Typing,
-   the arrow keys and the wheel still change the value, and a combo keeps the
-   slot its drop-down arrow needs (`padding-right`), or the arrow is clipped
-   the same way.
+6. No platform sub-control is painted inside a field. A stepper or a
+   drop-down arrow drawn in a themed, rounded field lands half outside the
+   border as two hairlines or a bracket, which reads as a stray mark and makes
+   the field look unlike every other input. A spin box shows its value and its
+   unit (typing, the arrow keys and the wheel still change it); a combo draws
+   its own chevron from the theme's text colour, on the reading edge, so the
+   mark is the same in all three themes and flips with the layout direction
+   (`widgets.ComboBox`). Every input in a dialog then takes one measured
+   height (`widgets.match_input_height`): Qt's own hint reserves stepper and
+   arrow space, which left those fields a few pixels taller than the text
+   fields beside them even with an identical border and padding.

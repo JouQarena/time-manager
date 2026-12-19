@@ -14,7 +14,6 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QScrollArea,
     QCheckBox,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -39,7 +38,8 @@ from app.core.scheduling.schedule_import import (
 )
 from app.core.types import Action, Mode, RuleType
 from app.i18n import tr
-from app.ui.qt.widgets import SegmentedControl
+from app.ui.qt.widgets import (ComboBox, SegmentedControl,
+                               match_input_height, plain_field)
 
 #: (catalog key, payload token). The combo shows `tr(key)` and stores the
 #: token, so the logic never compares translated text, that comparison was
@@ -112,7 +112,7 @@ class RuleDialog(QDialog):
         self.name.setPlaceholderText(tr("re.name_placeholder"))
         form.addRow(tr("re.name"), self.name)
 
-        self.type_combo = QComboBox()
+        self.type_combo = ComboBox()
         for rule_type, key in (
             (RuleType.APPLICATION, "re.type_app"),
             (RuleType.GAME, "re.type_game"),
@@ -125,7 +125,7 @@ class RuleDialog(QDialog):
         # Known games come from the detector registry, so users never have to
         # guess process names (and a plugin can add its own to this list).
         known_games = presets()
-        self.game_combo = QComboBox()
+        self.game_combo = ComboBox()
         self.game_combo.addItem(tr("re.pick_game"), None)
         for preset in known_games:
             self.game_combo.addItem(preset.get("name") or preset.get("id"), preset)
@@ -162,7 +162,7 @@ class RuleDialog(QDialog):
         form2.setSpacing(8)
 
         self.daily_enabled = QCheckBox(tr("re.daily"))
-        self.daily_minutes = QSpinBox()
+        self.daily_minutes = plain_field(QSpinBox())
         self.daily_minutes.setRange(1, 24 * 60)
         self.daily_minutes.setSuffix(tr("re.suffix_minutes"))
         daily_row = QHBoxLayout()
@@ -174,7 +174,7 @@ class RuleDialog(QDialog):
         form2.addRow("", daily_holder)
 
         self.session_enabled = QCheckBox(tr("re.session"))
-        self.session_minutes = QSpinBox()
+        self.session_minutes = plain_field(QSpinBox())
         self.session_minutes.setRange(1, 24 * 60)
         self.session_minutes.setSuffix(tr("re.suffix_minutes"))
         session_row = QHBoxLayout()
@@ -188,7 +188,7 @@ class RuleDialog(QDialog):
         # Weekly: a rolling seven days, in hours (a week is 168 hours, so a
         # minutes spin box would only be tedious).
         self.weekly_enabled = QCheckBox(tr("re.weekly"))
-        self.weekly_hours = QSpinBox()
+        self.weekly_hours = plain_field(QSpinBox())
         self.weekly_hours.setRange(1, 7 * 24)
         self.weekly_hours.setSuffix(tr("re.suffix_hours"))
         weekly_row = QHBoxLayout()
@@ -209,7 +209,7 @@ class RuleDialog(QDialog):
         self.warnings.setPlaceholderText(tr("re.warn_placeholder"))
         form2.addRow(tr("re.warn_me"), self.warnings)
 
-        self.action_combo = QComboBox()
+        self.action_combo = ComboBox()
         form2.addRow(tr("re.when_limit"), self.action_combo)
 
         # Mode as a segmented control: two exclusive chips read at a glance,
@@ -240,7 +240,7 @@ class RuleDialog(QDialog):
         self.always.toggled.connect(self._schedule_toggled)
         form3.addRow("", self.always)
 
-        self.days_combo = QComboBox()
+        self.days_combo = ComboBox()
         for key, token in DAY_CHOICES:
             self.days_combo.addItem(tr(key), token)
         self.days_combo.currentIndexChanged.connect(self._schedule_toggled)
@@ -314,6 +314,17 @@ class RuleDialog(QDialog):
         self.save_button.setText(tr("dlg.save"))
         self.cancel_button.setText(tr("dlg.cancel"))
         outer.addWidget(buttons)
+
+        # Every field shares one height, measured from a plain text field:
+        # the number fields and the combos carry their own arrow and stepper
+        # space in Qt's hint, which made them taller than the fields beside
+        # them. Same border, same radius, same padding, same height.
+        self._field_height = match_input_height(
+            self.name,
+            self.type_combo, self.game_combo, self.target, self.extra,
+            self.daily_minutes, self.session_minutes, self.weekly_hours,
+            self.warnings, self.action_combo, self.mode_combo, self.days_combo,
+        )
 
         # Open at the height the form actually needs, capped by the screen:
         # the mode chips used to land exactly on the fold at the old fixed
@@ -493,13 +504,18 @@ class RuleDialog(QDialog):
         row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
-        start_edit = QTimeEdit(start or QTime(18, 0))
-        end_edit = QTimeEdit(end or QTime(22, 0))
+        start_edit = plain_field(QTimeEdit(start or QTime(18, 0)))
+        end_edit = plain_field(QTimeEdit(end or QTime(22, 0)))
         for edit in (start_edit, end_edit):
             edit.setDisplayFormat("HH:mm")
+            edit.setFixedHeight(getattr(self, "_field_height", 0)
+                                or edit.sizeHint().height())
         remove = QPushButton("×")
-        remove.setObjectName("Ghost")
-        remove.setFixedWidth(28)
+        remove.setObjectName("WindowRemove")
+        # A 28 px button with the base button padding has no room left for its
+        # own glyph: the × was painted outside the button and the row showed an
+        # empty box. The QSS rule for this name drops the padding.
+        remove.setFixedSize(28, getattr(self, "_field_height", 0) or 28)
         remove.setToolTip(tr("re.remove_window"))
         layout.addWidget(start_edit)
         layout.addWidget(QLabel(tr("fmt.and")))

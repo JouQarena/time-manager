@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -26,6 +25,8 @@ from app.service import AgentService
 from app.ui.qt.appearance import appearance_manager, apply_theme_for, theme_choices
 from app.ui.qt.language import (apply_language_for, language_choices,
                                 language_manager)
+from app.ui.qt.widgets import (ComboBox, match_input_height,
+                               plain_field)
 
 
 def _hint(text: str) -> QLabel:
@@ -68,7 +69,7 @@ class SettingsDialog(QDialog):
         # ----------------------------------------------------------- language
         self.language_box = QGroupBox()
         language_form = QFormLayout(self.language_box)
-        self.language_combo = QComboBox()
+        self.language_combo = ComboBox()
         for code, name in language_choices():
             self.language_combo.addItem(name, code)
         index = self.language_combo.findData(current_language())
@@ -86,7 +87,7 @@ class SettingsDialog(QDialog):
         # -------------------------------------------------------- appearance
         self.appearance_box = QGroupBox()
         appearance_form = QFormLayout(self.appearance_box)
-        self.theme_combo = QComboBox()
+        self.theme_combo = ComboBox()
         for choice in theme_choices():
             self.theme_combo.addItem(tr(f"set.theme_{choice}"), choice)
         index = self.theme_combo.findData(appearance_manager().choice())
@@ -104,7 +105,7 @@ class SettingsDialog(QDialog):
         # ------------------------------------------------------ monitoring
         self.monitor_box = QGroupBox()
         form = QFormLayout(self.monitor_box)
-        self.interval = QSpinBox()
+        self.interval = plain_field(QSpinBox())
         self.interval.setRange(1, 60)
         self.interval.setSuffix(tr("set.suffix_seconds"))
         self.interval.setValue(int(service.settings.monitoring_interval))
@@ -115,14 +116,14 @@ class SettingsDialog(QDialog):
         self.foreground_only.setChecked(bool(self._setting("enforce_foreground_only", True)))
         form.addRow("", self.foreground_only)
 
-        self.grace = QSpinBox()
+        self.grace = plain_field(QSpinBox())
         self.grace.setRange(0, 60)
         self.grace.setSuffix(tr("set.suffix_seconds"))
         self.grace.setValue(int(self._setting("background_grace_seconds", 5) or 5))
         self._grace_label = QLabel()
         form.addRow(self._grace_label, self.grace)
 
-        self.idle = QSpinBox()
+        self.idle = plain_field(QSpinBox())
         self.idle.setRange(0, 3600)
         self.idle.setSuffix(tr("set.suffix_seconds"))
         self.idle.setValue(int(self._setting("idle_grace_seconds", 0) or 0))
@@ -133,7 +134,7 @@ class SettingsDialog(QDialog):
         self.browser_foreground.setChecked(bool(self._setting("require_browser_foreground", True)))
         form.addRow("", self.browser_foreground)
 
-        self.close_timeout = QSpinBox()
+        self.close_timeout = plain_field(QSpinBox())
         self.close_timeout.setRange(0, 60)
         self.close_timeout.setSuffix(tr("set.suffix_seconds"))
         self.close_timeout.setValue(int(self._setting("graceful_close_timeout_seconds", 6) or 6))
@@ -145,7 +146,7 @@ class SettingsDialog(QDialog):
         self.browser_box = QGroupBox()
         browser_layout = QFormLayout(self.browser_box)
 
-        self.port = QSpinBox()
+        self.port = plain_field(QSpinBox())
         self.port.setRange(1024, 65535)
         self.port.setValue(int(self._setting("ipc_port", 17846) or 17846))
         self._port_label = QLabel()
@@ -222,6 +223,13 @@ class SettingsDialog(QDialog):
         self._form_column.addStretch(1)
 
         outer.addWidget(scroll)
+
+        # Same height for every field here too, so the two dialogs match.
+        match_input_height(
+            self.token,
+            self.language_combo, self.theme_combo, self.interval, self.grace,
+            self.idle, self.close_timeout, self.port, open_profile,
+        )
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Close)
         # The catalog owns these labels (Qt's built-in text is English only).
