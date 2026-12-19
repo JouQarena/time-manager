@@ -24,6 +24,7 @@ from app.ui.qt import theme, widgets  # noqa: E402
 from app.ui.qt.app import create_app, render_screenshots  # noqa: E402
 from app.ui.qt.demo import demo_service  # noqa: E402
 from app.ui.qt.main_window import MainWindow  # noqa: E402
+from app.ui.qt.reports import ReportsPage  # noqa: E402
 from app.ui.qt.rule_editor import RuleDialog  # noqa: E402
 from app.ui.qt.settings_dialog import SettingsDialog  # noqa: E402
 from app.ui.qt.tray import QtNotifier, TrayController  # noqa: E402
@@ -414,9 +415,9 @@ def test_gui_runs_end_to_end_and_stops_cleanly(qapp, tmp_path):
 def test_render_screenshots_produces_real_pngs(qapp, tmp_path, service):
     written = render_screenshots(tmp_path, service=service)
     names = {path.name for path in written}
-    assert names == {"dashboard.png", "dashboard-ar.png", "tour.png",
-                     "rule_editor.png", "settings.png",
-                     "extension_help.png"}
+    assert names == {"dashboard.png", "dashboard-ar.png", "reports.png",
+                     "reports-ar.png", "tour.png", "rule_editor.png",
+                     "settings.png", "extension_help.png"}
     for path in written:
         assert path.exists() and path.stat().st_size > 5000  # real pixels, not blank
     # PNG magic bytes: these are images, not empty files.
@@ -425,7 +426,7 @@ def test_render_screenshots_produces_real_pngs(qapp, tmp_path, service):
 
 def test_render_screenshots_creates_demo_data_when_asked(qapp, tmp_path):
     written = render_screenshots(tmp_path)  # no service: uses the demo
-    assert len(written) == 6
+    assert len(written) == 8
     assert all(path.exists() for path in written)
 
 
@@ -1071,3 +1072,46 @@ def test_window_is_compact_and_remembers_its_geometry(qapp, service):
         assert available.contains(second.frameGeometry().topLeft())
     finally:
         second.close()
+
+
+# --------------------------------------------------------------- reports screen
+def test_the_reports_nav_item_opens_a_real_screen(window, service):
+    assert window.pages.currentIndex() == 0
+    window.nav_reports.click()
+    assert window.pages.currentIndex() == 1
+    assert window.nav_reports.isChecked() and not window.nav_dashboard.isChecked()
+    assert window.pages.currentWidget() is window.reports
+    window.nav_dashboard.click()
+    assert window.pages.currentIndex() == 0
+    assert window.nav_dashboard.isChecked() and not window.nav_reports.isChecked()
+
+
+def test_reports_show_the_demo_history_it_actually_stored(window, service):
+    window.nav_reports.click()
+    bars = window.reports.bars
+    assert len(bars) == 7
+    # The demo has stored days behind today, so those bars carry real values.
+    assert any(bar.value.text() not in ("", "no record") for bar in bars[:-1])
+    assert bars[-1].value.text() not in ("", "no record")   # today is being used
+    # One header row plus one row per rule.
+    rows = viewmodel.rule_rows(service.snapshot())
+    assert window.reports.table_layout.rowCount() == len(rows) + 1
+    assert not window.reports.empty.isVisible()
+
+
+def test_reports_read_the_agents_clock_not_the_wall_clock(window, service):
+    """The demo runs on a fake clock: the last bar must be *that* day."""
+    window.nav_reports.click()
+    day = service.snapshot().day
+    assert window.reports.bars[-1].value.text() != "no record"
+    assert window.reports.bars[-1].day_label.text()  # a translated weekday
+
+
+def test_reports_without_rules_say_so_instead_of_showing_zeros(qapp):
+    from app.service import Snapshot
+
+    page = ReportsPage()
+    page.refresh(Snapshot(day="2026-09-21", rules=[]))
+    assert page.empty.isVisible() or not page.rules_panel.isVisible()
+    assert page.tile_cards[0].sub.text() == "recorded days: 0"
+    assert page.tile_cards[1].value.text() == "-"

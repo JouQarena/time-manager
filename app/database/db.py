@@ -317,6 +317,32 @@ class Database:
             ).fetchall()
         return {int(row["rule_id"]): int(row["total"] or 0) for row in rows}
 
+    def usage_days(self, first_day: str, last_day: str) -> dict[str, int]:
+        """Total seconds per local day across every rule.
+
+        A day with no row is absent rather than zero: the reports screen has to
+        tell "nothing was recorded" apart from "nothing was used".
+        """
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT day, SUM(total_seconds) AS total FROM daily_usage "
+                "WHERE day >= ? AND day <= ? GROUP BY day",
+                (first_day, last_day),
+            ).fetchall()
+        return {str(row["day"]): int(row["total"] or 0) for row in rows}
+
+    def enforcement_by_rule_between(
+        self, first_day: str, last_day: str
+    ) -> dict[int, int]:
+        """How many enforcement actions each rule took across a day range."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT rule_id, COUNT(*) AS n FROM enforcement_log "
+                "WHERE day >= ? AND day <= ? GROUP BY rule_id",
+                (first_day, last_day),
+            ).fetchall()
+        return {int(row["rule_id"]): int(row["n"] or 0) for row in rows}
+
     def rebuild_daily(self, rule_id: int, day: str) -> int:
         """Recompute one aggregate from sessions (self-heal)."""
         with self._lock:

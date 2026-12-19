@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QStackedWidget,
     QMenu,
     QMessageBox,
     QPushButton,
@@ -37,6 +38,7 @@ from app.ui.qt.language import (apply_language_for, language_choices,
                                 language_manager, language_name)
 from app.ui.qt.widgets import (Chip, EmptyState, Panel, RuleCard, SecurityBanner,
                                StatTileCard, label)
+from app.ui.qt.reports import ReportsPage
 from app.ui.qt.rule_editor import RuleDialog
 from app.ui.qt.settings_dialog import SettingsDialog
 from app.ui.qt.extension_help import ExtensionHelpDialog
@@ -99,15 +101,18 @@ class MainWindow(QMainWindow):
         side.addSpacing(10)
 
         self.nav_dashboard = QPushButton(tr("nav.dashboard"))
+        self.nav_reports = QPushButton(tr("nav.reports"))
         self.nav_rules = QPushButton(tr("nav.rules"))
         self.nav_settings = QPushButton(tr("nav.settings"))
-        for button in (self.nav_dashboard, self.nav_rules, self.nav_settings):
+        for button in (self.nav_dashboard, self.nav_reports, self.nav_rules,
+                       self.nav_settings):
             button.setObjectName("Nav")
             button.setCheckable(True)
             button.setCursor(Qt.PointingHandCursor)
             side.addWidget(button)
         self.nav_dashboard.setChecked(True)
         self.nav_dashboard.clicked.connect(lambda: self._select_nav("dashboard"))
+        self.nav_reports.clicked.connect(lambda: self._select_nav("reports"))
         self.nav_rules.clicked.connect(lambda: self._select_nav("rules"))
         self.nav_settings.clicked.connect(self._open_settings)
         side.addStretch(1)
@@ -156,10 +161,20 @@ class MainWindow(QMainWindow):
 
         # ----------------------------------------------------------- main area
         main = QWidget()
-        outer = QVBoxLayout(main)
+        main_layout = QVBoxLayout(main)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+        shell.addWidget(main, 1)
+
+        # Two real screens behind the sidebar: the dashboard, and reports. Both
+        # are the same window, so switching is instant and nothing reloads.
+        self.pages = QStackedWidget()
+        main_layout.addWidget(self.pages)
+        dashboard_page = QWidget()
+        outer = QVBoxLayout(dashboard_page)
         outer.setContentsMargins(18, 16, 18, 12)
         outer.setSpacing(12)
-        shell.addWidget(main, 1)
+        self.pages.addWidget(dashboard_page)
 
         header = QHBoxLayout()
         header.setSpacing(10)
@@ -273,6 +288,10 @@ class MainWindow(QMainWindow):
         self.rules_layout.insertWidget(self.rules_layout.count() - 1, self.panels_holder)
         outer.addLayout(content, 1)
 
+        self.reports = ReportsPage()
+        self.reports.empty_action.clicked.connect(self._new_rule)
+        self.pages.addWidget(self.reports)
+
         # ------------------------------------------------------------ statusbar
         self.setStatusBar(QStatusBar())
         self.status_label = QLabel("")
@@ -356,14 +375,22 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------------- sidebar
     def _select_nav(self, page: str) -> None:
         """The sidebar's real behaviour: dashboard scrolls to the top, rules
-        scrolls to the rule list. Both are the same window, so nothing is a
+        scrolls to the rule list, reports opens its own screen. No item is a
         dead end and no link points at a screen that does not exist."""
         self.nav_dashboard.setChecked(page == "dashboard")
+        self.nav_reports.setChecked(page == "reports")
         self.nav_rules.setChecked(page == "rules")
+        self.pages.setCurrentIndex(1 if page == "reports" else 0)
         if page == "dashboard":
             self.scroll.verticalScrollBar().setValue(0)
+        elif page == "reports":
+            self.refresh_reports()
         else:
             self.scroll.ensureWidgetVisible(self.rules_title_widget(), 0, 0)
+
+    def refresh_reports(self) -> None:
+        """Rebuild the reports screen from stored history."""
+        self.reports.refresh(self.service.snapshot(), self.service.clock.local_now())
 
     def rules_title_widget(self):
         """The section header the Rules nav item scrolls to."""
@@ -406,6 +433,7 @@ class MainWindow(QMainWindow):
         self.rules_title.setText(tr("mw.rules_title"))
         self.brand.setText(tr("mw.title"))
         self.nav_dashboard.setText(tr("nav.dashboard"))
+        self.nav_reports.setText(tr("nav.reports"))
         self.nav_rules.setText(tr("nav.rules"))
         self.nav_settings.setText(tr("nav.settings"))
         self.browser_panel.set_title(tr("mw.panel_browser"))
@@ -427,6 +455,7 @@ class MainWindow(QMainWindow):
             action.setChecked(choice == appearance_manager().choice())
         self.theme_button.setText(tr(f"set.theme_{appearance_manager().choice()}"))
         self.theme_button.setToolTip(tr("set.group_appearance"))
+        self.reports.retranslate()
 
         if self._empty is not None:
             self._empty.set_texts(tr("mw.empty"), tr("mw.empty_action"))
@@ -481,6 +510,9 @@ class MainWindow(QMainWindow):
         self.detector_panel.clear()
         for line in viewmodel.detector_lines(snapshot):
             self.detector_panel.add_line(line)
+        if self.pages.currentWidget() is self.reports:
+            # Reports read stored history: rebuild them only while visible.
+            self.reports.refresh(snapshot, self.service.clock.local_now())
         if self.tray is not None:
             self.tray.update_status(snapshot)
 

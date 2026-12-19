@@ -85,7 +85,8 @@ python -m app.main --show-extension-path    # where the extension lives
 | **Strict mode** | Per-rule: relaunch prevention every tick, autostart repair, immunity to pause, usage that survives database tampering. |
 | **Anti-bypass** | A killed agent reports the gap at the next start; opt-in Task-Scheduler watchdog revives it within a minute; clock-rollback and extension-silence detection; everything audited and visible (`--security`). |
 | **Safety** | Crash recovery, monotonic timing (clock edits can't distort usage), suspend-aware, protected system processes never touched, single instance per profile. |
-| **Dashboard** | Live usage bars, state chips, security banner, rule editor with process picker and known-game presets, time-boxed pause (1–480 min), light and dark themes. |
+| **Dashboard** | Live usage bars, state chips, security banner, rule editor with process picker and known-game presets, time-boxed pause (1–480 min), and the real icon of each app or site. |
+| **Reports** | A second screen behind the sidebar: the last seven days of stored usage, the daily average over the days that were actually recorded, per-rule today / yesterday / week totals and what was enforced. Days with no record say so instead of showing zero. |
 | **Appearance** | Three complete themes, all checked for WCAG AA contrast on every screen: **Light and airy** (white, hairline borders, 12 px radii), **Deep navy** (dark, 10 px radii) and **Windows Fluent** (light, crisp 1 px borders, 4 px radii). Switch from the header button or **Settings ▸ Appearance**; the choice is remembered in `config.json`, and a theme picked in an older build migrates to the nearest of the three. |
 | **Guided tour** | A built-in walkthrough (Guide button / tray menu) that dims the dashboard, spotlights one control at a time and points at it with an arrow. Runs once on a fresh install, never again unless asked. |
 | **Extension guide** | The extension ships its own in-browser guide (opens on first install, linked from its options and popup), alongside `docs/INSTALL-EXTENSION.md` and `docs/EXTENSION.md`. |
@@ -236,9 +237,13 @@ first four, optional Riot-client match-granularity plugins.
 Rendered by the shipping code on a fake clock (`--gui-shot`), so they cannot
 drift from the UI:
 
-| Dashboard | Rule editor | Settings | Extension help |
+| Dashboard | Reports | Rule editor | Settings |
 | --- | --- | --- | --- |
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Rule editor](docs/screenshots/rule_editor.png) | ![Settings](docs/screenshots/settings.png) | ![Extension help](docs/screenshots/extension_help.png) |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Reports](docs/screenshots/reports.png) | ![Rule editor](docs/screenshots/rule_editor.png) | ![Settings](docs/screenshots/settings.png) |
+
+| Extension help | Dashboard in Arabic (RTL) |
+| --- | --- |
+| ![Extension help](docs/screenshots/extension_help.png) | ![Dashboard in Arabic](docs/screenshots/dashboard-ar.png) |
 
 ## Privacy
 

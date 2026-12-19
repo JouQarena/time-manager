@@ -121,6 +121,11 @@ class Snapshot:
     #: screen. Empty = nothing recorded, which is not the same as zero.
     usage_yesterday: dict[int, int] = field(default_factory=dict)
     usage_week: dict[int, int] = field(default_factory=dict)
+    #: Per-day totals across all rules for the rolling week (day -> seconds).
+    #: A day with no record is absent, not zero.
+    usage_days: dict[str, int] = field(default_factory=dict)
+    #: Enforcement actions per rule over the same week.
+    enforcement_week: dict[int, int] = field(default_factory=dict)
     #: domain -> data URL of the page icon the browser reported ("" when the
     #: browser had none). The UI decides how to draw it.
     web_icons: dict[str, str] = field(default_factory=dict)
@@ -761,6 +766,10 @@ class AgentService:
                 week_start = (date.fromisoformat(day) - timedelta(days=6)).isoformat()
                 snap.usage_yesterday = self.db.usage_by_rule_on(yesterday)
                 snap.usage_week = self.db.usage_by_rule_between(week_start, day)
+                snap.usage_days = self.db.usage_days(week_start, day)
+                snap.enforcement_week = self.db.enforcement_by_rule_between(
+                    week_start, day
+                )
             except Exception:  # noqa: BLE001 - history must never break status
                 log.debug("Could not read usage history.", exc_info=True)
 

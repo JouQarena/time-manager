@@ -77,7 +77,7 @@
 | `app/windows` | Win32 calls: close app, notifications, startup, power events | Decide *policy* |
 | `app/service` | `AgentService`: one owner of lock + DB + monitor + IPC + pause; exposes `snapshot()` and rule CRUD | Render anything (no Qt, no strings) |
 | `app/ui/viewmodel` | Every word/colour role the user reads; `RuleRow` projection | Import Qt |
-| `app/ui/qt` | Dashboard, rule editor, settings, tray, notifications, screenshots | Open sockets or touch SQL (all state comes from `AgentService`) |
+| `app/ui/qt` | Dashboard, reports, rule editor, settings, tray, notifications, screenshots | Open sockets or touch SQL (all state comes from `AgentService`) |
 | `app/ui/qt/theme.py` | The three theme token sets (airy, navy, fluent) and the stylesheet built from them: the only place a colour or radius is defined | Hold a widget reference; pick a theme (that is `appearance.py`) |
 | `app/ui/qt/appearance.py` | The stored appearance choice (`airy`, `navy`, `fluent`, plus migration of the old `system`/`light`/`dark`), applied to the QApplication | Own the tokens (that is `theme.py`) |
 

@@ -326,3 +326,76 @@ def test_rule_rows_carry_yesterday_and_the_week():
     row = vm.rule_rows(snapshot)[0]
     assert row.used_yesterday_seconds == 90
     assert row.used_week_seconds == 400
+
+
+# ------------------------------------------------------------------- reports
+def _report_snapshot(**kw):
+    base = dict(
+        day="2026-09-21",
+        rules=[status(id=1, used_seconds=600), status(id=2, used_seconds=0)],
+        usage_yesterday={1: 300},
+        usage_week={1: 900, 2: 0},
+        usage_days={"2026-09-20": 300, "2026-09-21": 600},
+        enforcement_week={1: 2},
+    )
+    base.update(kw)
+    return Snapshot(**base)
+
+
+def test_report_rows_read_today_yesterday_and_the_week():
+    rows = vm.report_rows(_report_snapshot())
+    assert [row.rule_id for row in rows] == [1, 2]  # most used first
+    top = rows[0]
+    assert top.today_seconds == 600
+    assert top.yesterday_text == "5m"
+    assert top.week_seconds == 900
+    assert top.enforced_count == 2
+    assert rows[1].yesterday_text == "0m"
+
+
+def test_report_rows_without_history_say_nothing_was_recorded():
+    """No stored day at all is not the same as a day of zero usage."""
+    rows = vm.report_rows(_report_snapshot(usage_yesterday={}, usage_week={},
+                                          usage_days={}, enforcement_week={}))
+    assert rows[0].yesterday_seconds is None
+    assert rows[0].yesterday_text == "-"
+    assert rows[0].week_seconds == 0
+    assert rows[0].enforced_count == 0
+
+
+def test_week_bars_end_today_and_leave_gaps_visible():
+    bars = vm.week_bars(_report_snapshot(), datetime(2026, 9, 21, 15, 0))
+    assert len(bars) == 7
+    assert bars[-1].day == "2026-09-21" and bars[-1].today
+    assert bars[-1].seconds == 600          # today: the live total
+    assert bars[-2].day == "2026-09-20" and bars[-2].seconds == 300
+    # A day with no stored row is not recorded, and does not read as zero.
+    empty = bars[0]
+    assert empty.recorded is False and empty.seconds == 0
+
+
+def test_report_summary_averages_over_recorded_days_only():
+    snapshot = _report_snapshot()
+    bars = vm.week_bars(snapshot, datetime(2026, 9, 21, 15, 0))
+    rows = vm.report_rows(snapshot)
+    summary = vm.report_summary(snapshot, rows, bars)
+    assert summary.week_total == 900
+    assert summary.recorded_days == 2
+    assert summary.average_seconds == 450   # 900 s over the two recorded days
+    assert summary.busiest_title == "discord.exe"
+    assert summary.enforced_total == 2
+    tiles = vm.report_tiles(summary)
+    assert [tile.key for tile in tiles] == ["report.tile_week", "report.tile_average",
+                                           "report.tile_enforced"]
+    assert tiles[0].value == "15m"
+    assert tiles[1].sub == "per recorded day"
+
+
+def test_report_tiles_have_an_empty_state_instead_of_a_zero_trend():
+    snapshot = Snapshot(day="2026-09-21", rules=[status(id=1, used_seconds=0)])
+    summary = vm.report_summary(snapshot)
+    tiles = vm.report_tiles(summary)
+    assert summary.has_history is False
+    assert tiles[0].sub == "recorded days: 0"
+    assert tiles[1].value == "-" and tiles[1].sub == "no recorded days"
+    assert tiles[2].sub == "nothing enforced"

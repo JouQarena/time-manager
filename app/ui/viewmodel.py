@@ -296,6 +296,158 @@ def stat_tiles(snapshot) -> list[StatTile]:
     return tiles
 
 
+# -------------------------------------------------------------------- reports
+@dataclass
+class ReportRow:
+    """One rule on the reports screen, every figure read from stored history."""
+
+    rule_id: int
+    title: str
+    name: str
+    today_seconds: int
+    #: None means nothing was recorded for that day, which is not zero.
+    yesterday_seconds: int | None
+    week_seconds: int
+    limit_seconds: int | None
+    enforced_count: int
+
+    @property
+    def yesterday_text(self) -> str:
+        if self.yesterday_seconds is None:
+            return NO_DURATION
+        return format_duration(self.yesterday_seconds)
+
+
+@dataclass
+class DayBar:
+    """One of the last seven days: what it recorded, if anything."""
+
+    day: str  # local YYYY-MM-DD
+    label: str  # short weekday name, translated
+    seconds: int
+    recorded: bool  # a stored row exists for that day
+    today: bool = False
+
+
+@dataclass
+class ReportSummary:
+    week_total: int
+    recorded_days: int
+    average_seconds: int | None
+    busiest_title: str
+    busiest_seconds: int
+    enforced_total: int
+
+    @property
+    def has_history(self) -> bool:
+        return self.week_total > 0 or self.recorded_days > 0
+
+
+def _history(snapshot) -> tuple[dict, dict, dict]:
+    yesterday = getattr(snapshot, "usage_yesterday", None) or {}
+    week = getattr(snapshot, "usage_week", None) or {}
+    enforced = getattr(snapshot, "enforcement_week", None) or {}
+    return yesterday, week, enforced
+
+
+def report_rows(snapshot) -> list[ReportRow]:
+    """Every rule with its today / yesterday / week totals, most used first."""
+    yesterday, week, enforced = _history(snapshot)
+    rows: list[ReportRow] = []
+    for status in snapshot.rules:
+        rule = status.rule
+        rule_id = rule.id or 0
+        rows.append(ReportRow(
+            rule_id=rule_id,
+            title=rule.target or rule.name,
+            name=rule.name,
+            today_seconds=status.used_seconds,
+            yesterday_seconds=(yesterday.get(rule_id, 0) if yesterday else None),
+            week_seconds=week.get(rule_id, 0),
+            limit_seconds=rule.daily_limit_seconds,
+            enforced_count=enforced.get(rule_id, 0),
+        ))
+    rows.sort(key=lambda row: (-row.week_seconds, row.name.lower()))
+    return rows
+
+
+def week_bars(snapshot, now: datetime | None = None) -> list[DayBar]:
+    """The last seven days, oldest first, with today's live total last.
+
+    Today comes from the live rule state (the same number the dashboard shows);
+    earlier days come from `daily_usage`, and a day with no row says so instead
+    of pretending it was zero.
+    """
+    now = now or datetime.now().astimezone()
+    stored = getattr(snapshot, "usage_days", None) or {}
+    live_today = sum(status.used_seconds for status in snapshot.rules)
+    bars: list[DayBar] = []
+    for offset in range(6, -1, -1):
+        day = (now - timedelta(days=offset)).date()
+        key = day.isoformat()
+        is_today = offset == 0
+        if is_today:
+            seconds = live_today
+            recorded = key in stored or live_today > 0
+        else:
+            seconds = stored.get(key, 0)
+            recorded = key in stored
+        bars.append(DayBar(
+            day=key,
+            label=tr(f"day.{DAY_ORDER[day.weekday()]}"),
+            seconds=seconds,
+            recorded=recorded,
+            today=is_today,
+        ))
+    return bars
+
+
+def report_summary(snapshot, rows: list[ReportRow] | None = None,
+                   bars: list[DayBar] | None = None) -> ReportSummary:
+    rows = report_rows(snapshot) if rows is None else rows
+    bars = week_bars(snapshot) if bars is None else bars
+    week_total = sum(bar.seconds for bar in bars)
+    recorded_days = sum(1 for bar in bars if bar.recorded)
+    average = int(round(week_total / recorded_days)) if recorded_days else None
+    busiest = max(rows, key=lambda row: row.week_seconds, default=None)
+    return ReportSummary(
+        week_total=week_total,
+        recorded_days=recorded_days,
+        average_seconds=average,
+        busiest_title=(busiest.title if busiest and busiest.week_seconds else ""),
+        busiest_seconds=(busiest.week_seconds if busiest else 0),
+        enforced_total=sum(row.enforced_count for row in rows),
+    )
+
+
+def report_tiles(summary: ReportSummary) -> list[StatTile]:
+    """The reports screen's three tiles, with an honest empty state each."""
+    if summary.average_seconds is None:
+        average_tile = StatTile(key="report.tile_average", value=NO_DURATION,
+                                sub=tr("report.average_none"))
+    else:
+        average_tile = StatTile(
+            key="report.tile_average",
+            value=format_duration(summary.average_seconds),
+            sub=tr("report.average_sub"),
+        )
+    if summary.enforced_total:
+        enforced_tile = StatTile(
+            key="report.tile_enforced",
+            value=str(summary.enforced_total),
+            sub=tr("report.enforced_sub"),
+        )
+    else:
+        enforced_tile = StatTile(key="report.tile_enforced", value="0",
+                                 sub=tr("report.enforced_none"))
+    return [
+        StatTile(key="report.tile_week", value=format_duration(summary.week_total),
+                 sub=tr("report.week_sub", days=summary.recorded_days)),
+        average_tile,
+        enforced_tile,
+    ]
+
+
 # --------------------------------------------------------------------- header
 def health(snapshot) -> tuple[str, str]:
     """(role, text) for the main status chip."""

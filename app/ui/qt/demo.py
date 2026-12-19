@@ -48,6 +48,20 @@ def demo_db(path: str | Path) -> Path:
         schedule={"days": "WEEKDAYS", "windows": [["16:00", "19:00"]]},
     ))
 
+    # Earlier days, so the reports screen has real history to show (and the
+    # dashboard's delta line has something to compare against). Demo data only:
+    # the app itself never writes a day it did not record.
+    history = {
+        "2026-09-20": {"discord": 45 * 60, "lol": 80 * 60, "yt": 35 * 60},
+        "2026-09-19": {"discord": 60 * 60, "yt": 50 * 60},
+        "2026-09-18": {"lol": 120 * 60},
+        "2026-09-17": {"discord": 30 * 60, "yt": 20 * 60, "lol": 40 * 60},
+        "2026-09-15": {"discord": 25 * 60, "yt": 55 * 60},
+    }
+    for past_day, per_rule in history.items():
+        for name, seconds in per_rule.items():
+            db.add_daily(ids[name], past_day, seconds)
+
     day_states = {
         ids["lol"]: RuleState.ENFORCED,
         ids["discord"]: RuleState.WARNING,

@@ -127,6 +127,17 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
     window.grab().save(str(target))
     written.append(target)
 
+    # The reports screen, behind the sidebar's Reports item.
+    window._select_nav("reports")
+    app.processEvents()
+    window.refresh()
+    app.processEvents()
+    target = out / "reports.png"
+    window.grab().save(str(target))
+    written.append(target)
+    window._select_nav("dashboard")
+    app.processEvents()
+
     # The guided tour, rendered by the shipping overlay (shadow + arrow).
     overlay = window.start_tour()
     app.processEvents()
@@ -190,6 +201,15 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
         target = out / "dashboard-ar.png"
         window.grab().save(str(target))
         written.append(target)
+        window._select_nav("reports")
+        app.processEvents()
+        window.refresh()
+        app.processEvents()
+        target = out / "reports-ar.png"
+        window.grab().save(str(target))
+        written.append(target)
+        window._select_nav("dashboard")
+        app.processEvents()
     finally:
         # Never leave the process (or the test suite) in a switched state.
         language_manager().apply(active, notify=False)
