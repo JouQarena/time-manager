@@ -86,3 +86,9 @@ cannot silently regress.
 2. A new colour or radius needs a field in `Tokens`, a value in all three
    themes, and a line in the contrast test.
 3. A new screen is checked in all three themes before it ships.
+4. Dialog button text comes from the catalog (`dlg.save`, `dlg.cancel`,
+   `dlg.close`). Qt's own Save/Cancel/Close stay English under an Arabic
+   locale, so a button labelled by Qt is a bug.
+5. Under RTL a progress bar fills from the right (`sync_bar_direction`), and
+   every table column carries a minimum width, because a grid clips its last
+   column when the layout is mirrored.

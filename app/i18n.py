@@ -286,6 +286,9 @@ EN: dict[str, str] = {
     "stat.week": "This week",
     # --- reports -----------------------------------------------------------
     "nav.reports": "Reports",
+    "dlg.save": "Save",
+    "dlg.cancel": "Cancel",
+    "dlg.close": "Close",
     "report.title": "Reports",
     "report.subtitle": "The last seven days, read from stored history",
     "report.panel_week": "Last seven days",
@@ -713,6 +716,9 @@ AR: dict[str, str] = {
     "stat.week": "هذا الأسبوع",
     # --- reports -----------------------------------------------------------
     "nav.reports": "التقارير",
+    "dlg.save": "حفظ",
+    "dlg.cancel": "إلغاء",
+    "dlg.close": "إغلاق",
     "report.title": "التقارير",
     "report.subtitle": "آخر سبعة أيام من السجل المحفوظ",
     "report.panel_week": "آخر سبعة أيام",

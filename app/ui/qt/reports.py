@@ -14,7 +14,8 @@ from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QProgressBar,
 
 from app.i18n import tr
 from app.ui import viewmodel
-from app.ui.qt.widgets import EmptyState, Panel, StatTileCard, label, repolish
+from app.ui.qt.widgets import (EmptyState, Panel, StatTileCard, label,
+                               repolish, sync_bar_direction)
 
 
 class DayBarRow(QWidget):
@@ -43,6 +44,7 @@ class DayBarRow(QWidget):
         share = int(round(100 * bar.seconds / maximum)) if maximum else 0
         self.bar.setValue(max(0, min(100, share)))
         self.bar.setProperty("level", "info")
+        sync_bar_direction(self.bar)
         repolish(self.bar)
         if bar.recorded or bar.today:
             self.value.setText(viewmodel.format_duration(bar.seconds))
@@ -124,12 +126,22 @@ class ReportsPage(QWidget):
                    "report.col_week", "report.col_enforced")
         for column, key in enumerate(headers):
             cell = label(tr(key), "CardSub")
+            cell.setMinimumWidth(0)
             if column:
                 cell.setAlignment(Qt.AlignTrailing | Qt.AlignVCenter)
+                cell.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             self.table_layout.addWidget(cell, 0, column)
         # The rule column yields space to the numbers: a long executable name
         # must never push the last column off the panel.
-        self.table_layout.setColumnMinimumWidth(4, 54)
+        # Bound every column: a grid is never narrower than the sum of its
+        # columns' minimums, and an unbounded label pushed the last column past
+        # the panel edge (visible in Arabic, where that column sits leftmost).
+        self.table_layout.setColumnMinimumWidth(0, 0)
+        self.table_layout.setColumnMinimumWidth(1, 62)  # today, bold
+        self.table_layout.setColumnMinimumWidth(2, 58)
+        self.table_layout.setColumnMinimumWidth(3, 58)
+        self.table_layout.setColumnMinimumWidth(4, 44)
+        self.table_layout.setHorizontalSpacing(8)
         for index, row in enumerate(rows, start=1):
             title = label(row.title, "CardTitle")
             title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -144,6 +156,8 @@ class ReportsPage(QWidget):
             for offset, text in enumerate(cells, start=1):
                 cell = label(text, "CardUsed" if offset == 1 else "CardSub")
                 cell.setAlignment(Qt.AlignTrailing | Qt.AlignVCenter)
+                cell.setMinimumWidth(0)
+                cell.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
                 self.table_layout.addWidget(cell, index, offset)
         self.table_layout.setColumnStretch(0, 1)
 

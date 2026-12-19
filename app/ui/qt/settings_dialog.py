@@ -224,6 +224,9 @@ class SettingsDialog(QDialog):
         outer.addWidget(scroll)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Close)
+        # The catalog owns these labels (Qt's built-in text is English only).
+        self.buttons.button(QDialogButtonBox.Save).setText(tr("dlg.save"))
+        self.buttons.button(QDialogButtonBox.Close).setText(tr("dlg.close"))
         self.buttons.accepted.connect(self._save)
         self.buttons.rejected.connect(self.reject)
         outer.addWidget(self.buttons)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
@@ -57,6 +58,19 @@ class Chip(QLabel):
     def update_text(self, text: str, role: str) -> None:
         self.setText(text)
         self.set_role(role)
+
+
+def sync_bar_direction(bar: QProgressBar) -> None:
+    """Make a progress bar fill from the reading edge.
+
+    Qt draws the stylesheet chunk left-to-right whatever the layout direction
+    says, so in a right-to-left window every bar read backwards: a nearly spent
+    day looked empty and a fresh one looked full. `invertedAppearance` is the
+    one switch that flips the fill, so it follows the application's direction.
+    """
+    app = QApplication.instance()
+    rtl = app is not None and app.layoutDirection() == Qt.RightToLeft
+    bar.setInvertedAppearance(rtl)
 
 
 class SegmentedControl(QWidget):
@@ -241,6 +255,7 @@ class RuleCard(QFrame):
         self.progress.setProperty(
             "level", "bad" if percent >= 100 else "warn" if percent >= 80 else "info"
         )
+        sync_bar_direction(self.progress)
         repolish(self.progress)
         self._enabled = row.enabled
         self.edit_button.setText(tr("card.edit"))

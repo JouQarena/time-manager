@@ -138,9 +138,12 @@ def test_gui_shot_writes_screenshots(tmp_path):
     result = run_cli(["--gui-shot", "--out", str(tmp_path)])
     assert result.returncode == 0, result.stderr
     paths = sorted(p.name for p in tmp_path.glob("*.png"))
-    assert paths == ["dashboard-ar.png", "dashboard.png", "extension_help.png",
-                     "reports-ar.png", "reports.png", "rule_editor.png",
-                     "settings.png", "tour.png"]
+    assert paths == ["dashboard-ar.png", "dashboard.png",
+                     "extension_help-ar.png", "extension_help.png",
+                     "reports-ar.png", "reports.png",
+                     "rule_editor-ar.png", "rule_editor.png",
+                     "settings-ar.png", "settings.png",
+                     "tour-ar.png", "tour.png"]
     assert "wrote" in result.stdout
     for name in paths:
         assert (tmp_path / name).stat().st_size > 5_000

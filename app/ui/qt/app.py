@@ -201,6 +201,16 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
         target = out / "dashboard-ar.png"
         window.grab().save(str(target))
         written.append(target)
+
+        overlay_ar = window.start_tour()
+        app.processEvents()
+        overlay_ar.next()
+        app.processEvents()
+        target = out / "tour-ar.png"
+        window.grab().save(str(target))
+        written.append(target)
+        overlay_ar.skip()
+        app.processEvents()
         window._select_nav("reports")
         app.processEvents()
         window.refresh()
@@ -210,6 +220,48 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
         written.append(target)
         window._select_nav("dashboard")
         app.processEvents()
+
+        # The dialogs again, in Arabic: a right-to-left layout is where a
+        # theme's spacing and alignment usually break, so the docs show it.
+        editor_ar = RuleDialog(None, parent=window)
+        editor_ar.name.setText("ستيم")
+        editor_ar.target.setText("steam.exe")
+        editor_ar.daily_enabled.setChecked(True)
+        editor_ar.daily_minutes.setValue(90)
+        editor_ar.session_enabled.setChecked(True)
+        editor_ar.session_minutes.setValue(45)
+        editor_ar.weekly_enabled.setChecked(True)
+        editor_ar.weekly_hours.setValue(8)
+        editor_ar.warnings.setText("15, 5")
+        editor_ar.always.setChecked(True)
+        editor_ar.resize(600, 740)
+        editor_ar.show()
+        app.processEvents()
+        editor_ar.repaint()  # a switched layout needs a real paint before the grab
+        target = out / "rule_editor-ar.png"
+        editor_ar.grab().save(str(target))
+        written.append(target)
+        editor_ar.close()
+
+        settings_ar = SettingsDialog(service, parent=window)
+        settings_ar.resize(620, 640)
+        settings_ar.show()
+        app.processEvents()
+        settings_ar.repaint()  # a switched layout needs a real paint before the grab
+        target = out / "settings-ar.png"
+        settings_ar.grab().save(str(target))
+        written.append(target)
+        settings_ar.close()
+
+        help_ar = ExtensionHelpDialog(service, parent=window)
+        help_ar.resize(620, 560)
+        help_ar.show()
+        app.processEvents()
+        help_ar.repaint()  # a switched layout needs a real paint before the grab
+        target = out / "extension_help-ar.png"
+        help_ar.grab().save(str(target))
+        written.append(target)
+        help_ar.close()
     finally:
         # Never leave the process (or the test suite) in a switched state.
         language_manager().apply(active, notify=False)

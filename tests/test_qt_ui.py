@@ -416,8 +416,10 @@ def test_render_screenshots_produces_real_pngs(qapp, tmp_path, service):
     written = render_screenshots(tmp_path, service=service)
     names = {path.name for path in written}
     assert names == {"dashboard.png", "dashboard-ar.png", "reports.png",
-                     "reports-ar.png", "tour.png", "rule_editor.png",
-                     "settings.png", "extension_help.png"}
+                     "reports-ar.png", "tour.png", "tour-ar.png",
+                     "rule_editor.png", "rule_editor-ar.png",
+                     "settings.png", "settings-ar.png",
+                     "extension_help.png", "extension_help-ar.png"}
     for path in written:
         assert path.exists() and path.stat().st_size > 5000  # real pixels, not blank
     # PNG magic bytes: these are images, not empty files.
@@ -426,7 +428,7 @@ def test_render_screenshots_produces_real_pngs(qapp, tmp_path, service):
 
 def test_render_screenshots_creates_demo_data_when_asked(qapp, tmp_path):
     written = render_screenshots(tmp_path)  # no service: uses the demo
-    assert len(written) == 8
+    assert len(written) == 12
     assert all(path.exists() for path in written)
 
 
@@ -1039,10 +1041,12 @@ def test_both_themes_render_every_screen(qapp, tmp_path):
             image = QImage(str(path))
             assert not image.isNull(), path
             assert image.width() > 400 and image.height() > 300, path
+            # Sample densely: a light, text-sparse dialog (the Arabic settings
+            # window on white) otherwise looked blank to a coarse grid.
             shades = {image.pixel(x, y)
-                      for x in range(0, image.width(), 41)
-                      for y in range(0, image.height(), 37)}
-            assert len(shades) > 5, f"{path} looks blank"
+                      for x in range(0, image.width(), 7)
+                      for y in range(0, image.height(), 7)}
+            assert len(shades) > 20, f"{path} looks blank ({len(shades)} shades)"
 
 
 # ------------------------------------------------------------------ geometry

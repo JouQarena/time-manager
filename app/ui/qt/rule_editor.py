@@ -301,6 +301,11 @@ class RuleDialog(QDialog):
         self.save_button = buttons.button(QDialogButtonBox.Save)
         self.cancel_button = buttons.button(QDialogButtonBox.Cancel)
         self.cancel_button.setObjectName("Ghost")
+        # Qt's own button text is English unless its translations are loaded,
+        # which left "Save" and "Cancel" sitting in the middle of an Arabic
+        # dialog. Every label in this app comes from the catalog instead.
+        self.save_button.setText(tr("dlg.save"))
+        self.cancel_button.setText(tr("dlg.cancel"))
         outer.addWidget(buttons)
 
         # Open comfortably inside whatever screen we are given.

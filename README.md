@@ -241,9 +241,13 @@ drift from the UI:
 | --- | --- | --- | --- |
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Reports](docs/screenshots/reports.png) | ![Rule editor](docs/screenshots/rule_editor.png) | ![Settings](docs/screenshots/settings.png) |
 
-| Extension help | Dashboard in Arabic (RTL) |
-| --- | --- |
-| ![Extension help](docs/screenshots/extension_help.png) | ![Dashboard in Arabic](docs/screenshots/dashboard-ar.png) |
+| Extension help | Extension help in Arabic (RTL) | Tour | Tour in Arabic (RTL) |
+| --- | --- | --- | --- |
+| ![Extension help](docs/screenshots/extension_help.png) | ![Extension help in Arabic](docs/screenshots/extension_help-ar.png) | ![Tour](docs/screenshots/tour.png) | ![Tour in Arabic](docs/screenshots/tour-ar.png) |
+
+| Dashboard in Arabic (RTL) | Reports in Arabic (RTL) | Rule editor in Arabic (RTL) | Settings in Arabic (RTL) |
+| --- | --- | --- | --- |
+| ![Dashboard in Arabic](docs/screenshots/dashboard-ar.png) | ![Reports in Arabic](docs/screenshots/reports-ar.png) | ![Rule editor in Arabic](docs/screenshots/rule_editor-ar.png) | ![Settings in Arabic](docs/screenshots/settings-ar.png) |
 
 ## Privacy
 
