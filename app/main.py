@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import subprocess
 import sys
 from pathlib import Path
 
@@ -260,12 +261,40 @@ def cmd_ipc_selftest() -> int:
     return selftest_main([])
 
 
+def _start_staged_build_if_newer() -> bool:
+    """Launch a build downloaded by the updater, then let this one exit.
+
+    Only in the frozen app: a source checkout has nothing to swap. The staged
+    build is newer than this one by definition, so it cannot bounce back here.
+    """
+    if not getattr(sys, "frozen", False):
+        return False
+    try:
+        from app.core import update
+    except Exception:  # pragma: no cover - import trouble must not block launch
+        return False
+    staged = update.staged_launch_target(__version__)
+    if staged is None:
+        return False
+    for name in ("TimeManagerTray.exe", "TimeManager.exe"):
+        exe = staged / name
+        if exe.is_file():
+            try:
+                subprocess.Popen([str(exe)], cwd=str(staged))
+            except OSError:
+                return False
+            return True
+    return False
+
+
 def cmd_gui(db_path: str | None) -> int:
     """Launch the desktop app (tray + dashboard)."""
     import logging
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(name)s: %(message)s")
     _setup_frozen_file_logging()
+    if _start_staged_build_if_newer():
+        return 0
     try:
         from app.ui.qt.app import run_gui
     except ImportError as exc:

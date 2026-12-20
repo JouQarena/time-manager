@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import urllib.request
@@ -40,6 +41,8 @@ __all__ = [
     "parse_feed",
     "parse_version",
     "stage",
+    "staged_launch_target",
+    "updates_root",
 ]
 
 # Both addresses are permanent: the "latest" release is overwritten by every
@@ -196,3 +199,37 @@ def stage(zip_path: Path, target_dir: Path) -> Path:
         shutil.rmtree(target_dir, ignore_errors=True)
         raise UpdateError(f"could not unpack the update: {exc}") from exc
     return target_dir
+
+
+def updates_root() -> Path:
+    """Where a downloaded build waits for the next launch."""
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME")
+    if not base:
+        base = str(Path.home() / ".local" / "share")
+    return Path(base) / "TimeManager" / "updates"
+
+
+def staged_launch_target(current_version: str, root: Path | None = None,
+                         exe_names: tuple[str, ...] = ("TimeManagerTray.exe", "TimeManager.exe")) -> Path | None:
+    """The newest staged build that is newer than the running one, if any.
+
+    A staged folder is named after its version and must carry one of the
+    executables; anything else in there is ignored, so a half-unpacked folder
+    never becomes a launch target.
+    """
+    root = Path(root) if root is not None else updates_root()
+    if not root.is_dir():
+        return None
+    best: Path | None = None
+    best_version: tuple[int, int, int] | None = None
+    for child in root.iterdir():
+        if not child.is_dir():
+            continue
+        if not any((child / name).is_file() for name in exe_names):
+            continue
+        parts = parse_version(child.name)
+        if parts is None or not is_newer(child.name, current_version):
+            continue
+        if best_version is None or parts > best_version:
+            best, best_version = child, parts
+    return best

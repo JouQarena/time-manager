@@ -44,13 +44,14 @@ Remove-Item "$env:TEMP\tm-smoke.db*" -ErrorAction SilentlyContinue
 $version = & .\.build-venv\Scripts\python -c "from app import __version__; print(__version__)"
 New-Item -ItemType Directory -Force -Path "build" | Out-Null
 Set-Content -Path "build\version.ini" -Value "[app]`nversion=$version"   # read by installer\time-manager.iss
-$zip = "dist\TimeManager-v$version-windows-portable.zip"
-Compress-Archive -Path "dist\TimeManager\*" -DestinationPath $zip -Force
-
 # 5b. A no-console launcher next to the exes: starts the (always working)
 # console exe with its window hidden. Lifesaver when some antivirus blocks
 # the windowed TimeManagerTray.exe but leaves the console one alone.
 Copy-Item "scripts\Start Time Manager.vbs" "dist\TimeManager\" -Force
+
+$zip = "dist\TimeManager-v$version-windows-portable.zip"
+Compress-Archive -Path "dist\TimeManager\*" -DestinationPath $zip -Force
+
 
 # 6. Remove PyInstaller's scratch folder -------------------------------
 # Its half-wired exes ("Failed to load Python DLL" when run) have twice

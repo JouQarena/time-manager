@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 
 from PySide6.QtCore import QByteArray, Qt, QTimer, Signal
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from app import __version__
+from app.core import update
 from app.core.pause import MAX_PAUSE_MINUTES
 from app.core.scheduling.schedule_import import parse_schedule_document, plan_import
 from app.i18n import tr
@@ -49,8 +51,18 @@ log = logging.getLogger(__name__)
 REFRESH_MS = 1000
 TIMELINE_MS = 5000
 
+# The update check asks GitHub once, a couple of seconds after the window is
+# up, and never blocks the first paint. Offline is not an error: the bar simply
+# stays hidden.
+UPDATE_CHECK_DELAY_MS = 2500
+
 
 class MainWindow(QMainWindow):
+    # Emitted from worker threads; Qt delivers them on the UI thread.
+    update_offer = Signal(object)
+    update_staged = Signal(object)
+    update_failed = Signal(str)
+
     """Thin view over `AgentService.snapshot()`.
 
     The window never mutates agent state directly: every action goes through
@@ -222,6 +234,27 @@ class MainWindow(QMainWindow):
         self.banner = label("", "Banner", wrap=True)
         self.banner.setVisible(False)
         outer.addWidget(self.banner)
+
+        # A newer build on GitHub: one quiet line, and nothing is downloaded
+        # until he presses the button. Hidden until the check comes back newer.
+        self.update_bar = QFrame()
+        self.update_bar.setObjectName("UpdateBar")
+        update_row = QHBoxLayout(self.update_bar)
+        update_row.setContentsMargins(12, 8, 12, 8)
+        self.update_label = label("", "Banner", wrap=True)
+        update_row.addWidget(self.update_label, 1)
+        self.update_button = QPushButton(tr("update.download"))
+        self.update_button.setObjectName("Ghost")
+        self.update_button.clicked.connect(self._download_update)
+        update_row.addWidget(self.update_button)
+        self.update_bar.setVisible(False)
+        outer.addWidget(self.update_bar)
+        self._pending_update: update.ReleaseInfo | None = None
+        self._update_state = ""
+        self.update_offer.connect(self._show_update_offer)
+        self.update_staged.connect(self._finish_update)
+        self.update_failed.connect(self._fail_update)
+        QTimer.singleShot(UPDATE_CHECK_DELAY_MS, self._check_for_updates)
 
         # Phase 7: anti-bypass findings, shown above the rules when non-empty.
         self.security_banner = SecurityBanner()
@@ -414,10 +447,93 @@ class MainWindow(QMainWindow):
         self.refresh()
         self.refresh_timeline()
 
+    # ------------------------------------------------------------- updates
+    def _check_for_updates(self) -> None:
+        """Ask GitHub, off the UI thread, whether a newer build exists."""
+        if self._update_state in ("busy", "ready") or self._pending_update is not None:
+            return
+
+        def work() -> None:
+            try:
+                info = update.fetch_feed()
+            except update.UpdateError:
+                return          # offline, blocked, malformed: stay quiet
+            if update.is_newer(info.version, __version__):
+                self.update_offer.emit(info)
+
+        threading.Thread(target=work, name="update-check", daemon=True).start()
+
+    def _show_update_offer(self, info: object) -> None:
+        if not isinstance(info, update.ReleaseInfo):
+            return
+        self._pending_update = info
+        self._update_state = "offer"
+        self.update_label.setText(tr("update.available", version=info.version))
+        self.update_button.setText(tr("update.download"))
+        self.update_button.setVisible(True)
+        self.update_button.setEnabled(True)
+        self.update_bar.setVisible(True)
+
+    def _download_update(self) -> None:
+        """Fetch and unpack the update only after he asks for it."""
+        info = self._pending_update
+        if info is None or self._update_state == "busy":
+            return
+        self._update_state = "busy"
+        self.update_button.setEnabled(False)
+        self.update_label.setText(tr("update.downloading"))
+
+        def work() -> None:
+            try:
+                root = update.updates_root()
+                root.mkdir(parents=True, exist_ok=True)
+                archive = update.download(
+                    info.url,
+                    root / f"TimeManager-{info.version}.zip",
+                    info.sha256,
+                    info.size,
+                )
+                update.stage(archive, root / info.version)
+                archive.unlink(missing_ok=True)
+            except (update.UpdateError, OSError) as exc:
+                self.update_failed.emit(str(exc))
+                return
+            self.update_staged.emit(info)
+
+        threading.Thread(target=work, name="update-download", daemon=True).start()
+
+    def _finish_update(self, info: object) -> None:
+        version = getattr(info, "version", "")
+        self._update_state = "ready"
+        self.update_label.setText(tr("update.ready", version=version))
+        self.update_button.setVisible(False)
+        self.update_bar.setVisible(True)
+
+    def _fail_update(self, message: str) -> None:
+        log.warning("update download failed: %s", message)
+        self._update_state = "failed"
+        self.update_label.setText(tr("update.failed"))
+        self.update_button.setVisible(True)
+        self.update_button.setEnabled(True)
+        self.update_bar.setVisible(True)
+
     def retranslate_ui(self) -> None:
         """Re-apply every static string from the catalog (live, no restart)."""
         from app.i18n import current_language
 
+        if self._update_state == "offer" and self._pending_update is not None:
+            self.update_label.setText(
+                tr("update.available", version=self._pending_update.version)
+            )
+            self.update_button.setText(tr("update.download"))
+        elif self._update_state == "ready" and self._pending_update is not None:
+            self.update_label.setText(
+                tr("update.ready", version=self._pending_update.version)
+            )
+        elif self._update_state == "busy":
+            self.update_label.setText(tr("update.downloading"))
+        elif self._update_state == "failed":
+            self.update_label.setText(tr("update.failed"))
         self.title_label.setText(tr("mw.title"))
         self.subtitle.setText(tr("mw.starting"))
         self.health_chip.update_text(tr("mw.chip_starting"), "muted")

@@ -571,6 +571,11 @@ EN: dict[str, str] = {
     "tour.finish.body": "Re-open this tour any time from the Guide button, the tray menu "
                         "or Settings. Everything stays on this machine: no account, no "
                         "cloud, no telemetry.",
+    "update.available": "A newer version is available: {version}",
+    "update.download": "Download",
+    "update.downloading": "Downloading the update...",
+    "update.ready": "Version {version} is ready. It opens the next time you start Time Manager.",
+    "update.failed": "The update could not be downloaded. Try again later.",
 }
 
 AR: dict[str, str] = {
@@ -997,6 +1002,11 @@ AR: dict[str, str] = {
     "tour.finish.body": "يمكنك إعادة هذه الجولة في أي وقت من زر «الدليل» أو قائمة أيقونة "
                         "النظام أو الإعدادات. كل شيء يبقى على هذا الجهاز: بلا حساب ولا "
                         "سحابة ولا تتبّع.",
+    "update.available": "يتوفر إصدار أحدث: {version}",
+    "update.download": "تنزيل",
+    "update.downloading": "جارٍ تنزيل التحديث...",
+    "update.ready": "الإصدار {version} جاهز، وسيعمل في المرة القادمة التي تفتح فيها التطبيق.",
+    "update.failed": "تعذّر تنزيل التحديث. حاول مرة أخرى لاحقًا.",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"en": EN, "ar": AR}
