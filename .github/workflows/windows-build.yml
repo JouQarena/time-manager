@@ -1,22 +1,22 @@
 # Windows portable build - GitHub Actions workflow
 #
-# WHY THIS FILE IS NOT IN .github/workflows YET
-# The credential that pushes this repository cannot write workflow files
-# (GitHub refuses them without the `workflow` token scope), so the file sits
-# here, ready. To turn it on, copy it to
+# Runs on a Windows runner with the repository's own scripts/build_windows.ps1,
+# which gates on the test suite, freezes the app, smoke-runs the frozen exe and
+# zips it. Every build produces two releases:
 #
-#     .github/workflows/windows-build.yml
+#   v<version>  a versioned pre-release, pinned to the commit that was built
+#   latest      a moving release whose assets always point at the newest build:
+#                 TimeManager-windows-portable.zip   the app
+#                 version.json                       version, url, sha256, size
 #
-# in the GitHub web UI (Add file -> Create new file) and commit. Nothing else
-# is needed: the build runs on a Windows runner with the repository's own
-# scripts/build_windows.ps1, which gates on the test suite, freezes the app,
-# smoke-runs the frozen exe and zips it, and the last step attaches that zip to
-# a release so there is a public download link that needs no GitHub sign-in.
+# So these URLs never change:
+#   .../releases/download/latest/TimeManager-windows-portable.zip
+#   .../releases/download/latest/version.json
 #
-# The release is marked pre-release on purpose: the build is unsigned, and
-# Windows SmartScreen will ask for "More info" then "Run anyway".
+# The app reads version.json to notice a newer build. Nothing is code-signed,
+# so Windows SmartScreen asks for "More info" then "Run anyway".
 #
-# If the publish step fails with a permission error, set
+# If a publish step fails with a permission error, set
 # Settings -> Actions -> General -> Workflow permissions to "Read and write
 # permissions" for this repository and re-run the job.
 #
@@ -85,3 +85,37 @@ jobs:
             gh release create $tag $zip.FullName --title "Time Manager $version - Windows portable" --notes $notes --prerelease --target ${{ github.sha }}
           }
           if ($LASTEXITCODE -ne 0) { throw "Publishing the release asset failed - see Settings -> Actions -> General -> Workflow permissions." }
+
+      # A moving "latest" release, so the download URL never changes and the
+      # app has one fixed place to ask whether a newer build exists.
+      - name: Publish the stable latest download
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = Get-ChildItem dist\TimeManager-v*-windows-portable.zip | Select-Object -First 1
+          if (-not $zip) { throw "No portable zip was produced - the build step did not get that far." }
+          $version = $zip.Name -replace '^TimeManager-v', '' -replace '-windows-portable\.zip$', ''
+          $asset = "TimeManager-windows-portable.zip"
+          Copy-Item $zip.FullName "dist\$asset" -Force
+          $sha = (Get-FileHash "dist\$asset" -Algorithm SHA256).Hash.ToLower()
+          $url = "https://github.com/${{ github.repository }}/releases/download/latest/$asset"
+          $info = [ordered]@{
+            version = $version
+            url     = $url
+            sha256  = $sha
+            size    = (Get-Item "dist\$asset").Length
+            commit  = "${{ github.sha }}"
+            built   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          }
+          $info | ConvertTo-Json | Set-Content -Path "dist\version.json" -Encoding utf8
+          $notes = "Always points at the newest Windows portable build. Currently $version, built from commit ${{ github.sha }}."
+          gh release view latest --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload latest "dist\$asset" "dist\version.json" --clobber
+            gh release edit latest --notes $notes
+          } else {
+            gh release create latest "dist\$asset" "dist\version.json" --title "Time Manager - latest Windows build" --notes $notes --prerelease --target ${{ github.sha }}
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Publishing the latest download failed." }
+          Write-Host "Stable download: $url"
