@@ -1,0 +1,198 @@
+"""Notice a newer build and stage it, without touching the running app.
+
+The build workflow publishes two files next to every build:
+
+    version.json                      version, url, sha256, size, commit, built
+    TimeManager-windows-portable.zip  the app itself
+
+both under a release whose address never changes, so this module needs no API,
+no token and no account: one GET of a small JSON file, and only if the user
+says yes, one GET of the zip.
+
+Qt-free and thread-free on purpose. The UI calls `fetch_feed` from a worker
+thread, compares with `is_newer`, and calls `download` then `stage` only when
+the user presses the button. Swapping the staged build in is the next launch's
+job, not this module's: a running exe cannot replace its own folder on Windows.
+
+Nothing here ever raises on a bad network: every failure comes back as
+`UpdateError`, which the UI turns into one short sentence or into silence.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+__all__ = [
+    "FEED_URL",
+    "ASSET_URL",
+    "ReleaseInfo",
+    "UpdateError",
+    "download",
+    "fetch_feed",
+    "is_newer",
+    "parse_feed",
+    "parse_version",
+    "stage",
+]
+
+# Both addresses are permanent: the "latest" release is overwritten by every
+# build, so the version never appears in the URL.
+FEED_URL = "https://github.com/yosef-qode/time-manager/releases/download/latest/version.json"
+ASSET_URL = "https://github.com/yosef-qode/time-manager/releases/download/latest/TimeManager-windows-portable.zip"
+
+USER_AGENT = "TimeManager-Updater"
+CHUNK = 64 * 1024
+
+_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+class UpdateError(Exception):
+    """Something went wrong checking for, fetching or unpacking an update."""
+
+
+@dataclass(frozen=True)
+class ReleaseInfo:
+    """What version.json says about the newest published build."""
+
+    version: str
+    sha256: str
+    url: str = ASSET_URL
+    size: int = 0
+    commit: str = ""
+    built: str = ""
+
+
+def parse_version(text: object) -> tuple[int, int, int] | None:
+    """`"1.0.2"` -> `(1, 0, 2)`; anything without three numbers -> None."""
+    if not isinstance(text, str):
+        return None
+    match = _VERSION.search(text)
+    if match is None:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def is_newer(remote: object, local: object) -> bool:
+    """True when `remote` is a strictly newer version than `local`."""
+    remote_parts = parse_version(remote)
+    local_parts = parse_version(local)
+    if remote_parts is None or local_parts is None:
+        return False
+    return remote_parts > local_parts
+
+
+def parse_feed(payload: object) -> ReleaseInfo:
+    """Turn the decoded JSON into a `ReleaseInfo`, or raise `UpdateError`."""
+    if not isinstance(payload, dict):
+        raise UpdateError("version feed is not an object")
+    version = payload.get("version")
+    if parse_version(version) is None:
+        raise UpdateError("version feed has no usable version")
+    digest = payload.get("sha256")
+    if not isinstance(digest, str) or len(digest) != 64:
+        raise UpdateError("version feed has no usable sha256")
+    url = payload.get("url")
+    if not isinstance(url, str) or not url.startswith("https://"):
+        url = ASSET_URL
+    size = payload.get("size")
+    if not isinstance(size, int) or size < 0:
+        size = 0
+    return ReleaseInfo(
+        version=str(version),
+        sha256=digest.lower(),
+        url=url,
+        size=size,
+        commit=str(payload.get("commit") or ""),
+        built=str(payload.get("built") or ""),
+    )
+
+
+def fetch_feed(url: str = FEED_URL, timeout: float = 8.0, opener=None) -> ReleaseInfo:
+    """Read and parse the version feed. Raises `UpdateError` on any failure."""
+    open_url = opener or urllib.request.urlopen
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with open_url(request, timeout=timeout) as response:
+            raw = response.read()
+    except Exception as exc:  # network, DNS, TLS, HTTP status, timeout
+        raise UpdateError(f"could not read the version feed: {exc}") from exc
+    try:
+        payload = json.loads(raw.decode("utf-8-sig"))
+    except Exception as exc:
+        raise UpdateError("version feed is not JSON") from exc
+    return parse_feed(payload)
+
+
+def download(
+    url: str,
+    destination: Path,
+    expected_sha256: str,
+    expected_size: int = 0,
+    opener=None,
+    timeout: float = 30.0,
+) -> Path:
+    """Fetch the zip to `destination`, verifying size and sha256.
+
+    A partial or wrong file is removed before raising, so a later attempt never
+    unpacks half a build.
+    """
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    open_url = opener or urllib.request.urlopen
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    digest = hashlib.sha256()
+    written = 0
+    try:
+        with open_url(request, timeout=timeout) as response, destination.open("wb") as handle:
+            while True:
+                chunk = response.read(CHUNK)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                digest.update(chunk)
+                written += len(chunk)
+    except Exception as exc:
+        destination.unlink(missing_ok=True)
+        raise UpdateError(f"could not download the update: {exc}") from exc
+
+    if expected_size and written != expected_size:
+        destination.unlink(missing_ok=True)
+        raise UpdateError("the download was cut short")
+    if digest.hexdigest() != expected_sha256.lower():
+        destination.unlink(missing_ok=True)
+        raise UpdateError("the download does not match its checksum")
+    return destination
+
+
+def stage(zip_path: Path, target_dir: Path) -> Path:
+    """Unpack the verified zip into an empty `target_dir` and return it."""
+    zip_path = Path(zip_path)
+    target_dir = Path(target_dir)
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    target_dir.mkdir(parents=True)
+    root = target_dir.resolve()
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            for member in archive.infolist():
+                name = member.filename.replace("\\", "/")
+                if name.startswith("/") or ".." in Path(name).parts:
+                    raise UpdateError("the update archive has an unsafe path")
+                destination = (root / name).resolve()
+                if root not in destination.parents and destination != root:
+                    raise UpdateError("the update archive has an unsafe path")
+            archive.extractall(root)
+    except UpdateError:
+        shutil.rmtree(target_dir, ignore_errors=True)
+        raise
+    except Exception as exc:
+        shutil.rmtree(target_dir, ignore_errors=True)
+        raise UpdateError(f"could not unpack the update: {exc}") from exc
+    return target_dir
