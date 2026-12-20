@@ -30,11 +30,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/windows-build.yml"
-      - "time-manager.spec"
-      - "scripts/build_windows.ps1"
-      - "packaging/**"
 
 permissions:
   contents: write
