@@ -1,3 +1,3 @@
 """Time Manager desktop agent."""
 
-__version__ = "1.0.3"  # field fixes: power listener, test isolation, ephemeral IPC ports
+__version__ = "1.1.0"  # study sessions: dated sittings, the reader, the study sound
