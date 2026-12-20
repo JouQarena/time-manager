@@ -49,7 +49,12 @@ from app.core.study.importer import ImportResult, import_study_plan
 from app.core.study.models import StudySession
 from app.core.study.policy import AllowlistPolicy
 from app.core.study.runner import ActiveSession, StudySessionMachine
-from app.core.study.sounds import SETTING_KEY as STUDY_SOUND_KEY, SoundLibrary
+from app.core.study.sounds import (
+    ENABLED_KEY as STUDY_SOUND_ENABLED_KEY,
+    SETTING_KEY as STUDY_SOUND_KEY,
+    SoundLibrary,
+    builtin_sound_path,
+)
 from app.core.security import BypassWatch, LifecycleAudit, UsageFloor, floor_path_for
 from app.core.timeutils import local_day_str
 from app.core.tracking.tracker import Tracker
@@ -776,26 +781,59 @@ class AgentService:
         self.db.update_study_session(session)
         return session.id
 
-    # ------------------------------------------------ study sound (optional)
-    def study_sound_path(self) -> str:
-        """The stored study sound, or "" for silence (the default)."""
+    # ------------------------------------------------------- study sound
+    def study_sound_enabled(self) -> bool:
+        """Whether a session plays a sound at all. On by default."""
         if self.db is None:
+            return False
+        return bool(self.db.get_setting(STUDY_SOUND_ENABLED_KEY, True))
+
+    def set_study_sound_enabled(self, enabled: bool) -> None:
+        """Turn the sound on or off. The choice sticks across sessions."""
+        if self.db is not None:
+            self.db.set_setting(STUDY_SOUND_ENABLED_KEY, bool(enabled))
+
+    def study_sound_path(self) -> str:
+        """The file a session should play: his choice, else the built-in rain.
+
+        Empty means silence: either he turned it off, or the built-in file is
+        missing from this build (which the packaged build must never do).
+        """
+        if self.db is None or not self.study_sound_enabled():
             return ""
-        return str(self.db.get_setting(STUDY_SOUND_KEY, "") or "")
+        stored = str(self.db.get_setting(STUDY_SOUND_KEY, "") or "")
+        if stored and Path(stored).is_file():
+            return stored
+        builtin = builtin_sound_path()
+        return str(builtin) if builtin.is_file() else ""
+
+    def study_sound_is_builtin(self) -> bool:
+        """True while he has not picked a file of his own."""
+        if self.db is None:
+            return True
+        stored = str(self.db.get_setting(STUDY_SOUND_KEY, "") or "")
+        return not (stored and Path(stored).is_file())
 
     def import_study_sound(self, source: str) -> str:
-        """Copy a sound he picked into the private library and remember it."""
+        """Copy a sound he picked into the private library and use it."""
         if self.db is None:
             raise RuntimeError("The agent is not running.")
         library = SoundLibrary(Path(profile_dir()) / "sound-library")
         stored, _sha = library.import_sound(source)
         self.db.set_setting(STUDY_SOUND_KEY, str(stored))
+        self.db.set_setting(STUDY_SOUND_ENABLED_KEY, True)
         return str(stored)
 
-    def clear_study_sound(self) -> None:
-        """Back to silence. The stored file is left on disk, not deleted."""
+    def use_builtin_study_sound(self) -> None:
+        """Drop his own file and go back to the bundled rain, sound on."""
         if self.db is not None:
             self.db.set_setting(STUDY_SOUND_KEY, "")
+            self.db.set_setting(STUDY_SOUND_ENABLED_KEY, True)
+
+    def clear_study_sound(self) -> None:
+        """Silence, and it stays silent across sessions until he turns it on."""
+        if self.db is not None:
+            self.db.set_setting(STUDY_SOUND_ENABLED_KEY, False)
 
     def delete_study_session(self, session_id: int) -> bool:
         if self.db is None:

@@ -511,22 +511,40 @@ class MainWindow(QMainWindow):
         self._study_window = None
 
     def _start_study_sound(self) -> None:
-        """Play the sound he supplied, looping, for as long as the session runs."""
+        """Play the study sound, looping, for as long as the session runs.
+
+        A WAV goes through QSoundEffect, which mixes in the audio thread and
+        repeats the sample buffer without a gap, so the built-in rain's
+        crossfaded loop point stays seamless. Anything else goes through
+        QMediaPlayer, which is the right tool for compressed formats even
+        though its looping can leave a small gap.
+        """
         path = self.service.study_sound_path()
         if not path or self._study_player is not None:
             return
         try:
             from PySide6.QtCore import QUrl
-            from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 
-            self._study_audio = QAudioOutput()
-            self._study_audio.setVolume(0.6)
-            player = QMediaPlayer()
-            player.setAudioOutput(self._study_audio)
-            player.setSource(QUrl.fromLocalFile(path))
-            player.setLoops(QMediaPlayer.Loops.Infinite)
-            player.play()
-            self._study_player = player
+            if Path(path).suffix.lower() == ".wav":
+                from PySide6.QtMultimedia import QSoundEffect
+
+                effect = QSoundEffect()
+                effect.setSource(QUrl.fromLocalFile(path))
+                effect.setLoopCount(int(QSoundEffect.Infinite.value))
+                effect.setVolume(0.6)
+                effect.play()
+                self._study_player = effect
+            else:
+                from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+
+                self._study_audio = QAudioOutput()
+                self._study_audio.setVolume(0.6)
+                player = QMediaPlayer()
+                player.setAudioOutput(self._study_audio)
+                player.setSource(QUrl.fromLocalFile(path))
+                player.setLoops(QMediaPlayer.Loops.Infinite)
+                player.play()
+                self._study_player = player
         except Exception:  # noqa: BLE001 - no audio device must not stop a session
             log.warning("Could not play the study sound.", exc_info=True)
             self._study_player = None

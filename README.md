@@ -249,6 +249,12 @@ drift from the UI:
 | --- | --- | --- | --- |
 | ![Dashboard in Arabic](docs/screenshots/dashboard-ar.png) | ![Reports in Arabic](docs/screenshots/reports-ar.png) | ![Rule editor in Arabic](docs/screenshots/rule_editor-ar.png) | ![Settings in Arabic](docs/screenshots/settings-ar.png) |
 
+## Credits
+
+The built-in study sound, `assets/rain-loop.wav`, is a CC0 field recording by
+Joseph SARDIN (BigSoundBank), trimmed and crossfaded into a seamless loop. See
+[CREDITS.md](CREDITS.md) for the licence, the source and exactly what changed.
+
 ## Privacy
 
 All usage data is local and stays local. The extension talks only to

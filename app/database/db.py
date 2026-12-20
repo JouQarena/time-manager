@@ -163,6 +163,11 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "ipc_rate_limit_window": 10.0,
     # Tab events only count while a browser owns the foreground window.
     "require_browser_foreground": True,
+    # --- Study sound -------------------------------------------------------
+    # On by default: a session has rain without him choosing anything. The
+    # path is "" while he is using the built-in loop.
+    "study_sound_enabled": True,
+    "study_sound_path": "",
 }
 
 

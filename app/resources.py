@@ -44,3 +44,13 @@ def extension_dir() -> Path:
 def app_icon_path() -> Path:
     """Windows executable icon asset (may not exist; the spec handles that)."""
     return bundle_dir() / "assets" / "app.ico"
+
+
+def rain_loop_path() -> Path:
+    """The built-in study sound: a seamless rain loop (CC0, see CREDITS.md).
+
+    Shipped as PCM WAV rather than a compressed format on purpose: the first
+    sample a player decodes is the first audio sample, so a gapless loop has
+    nothing to trim. The spec bundles `assets/` for exactly this file.
+    """
+    return bundle_dir() / "assets" / "rain-loop.wav"

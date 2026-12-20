@@ -192,3 +192,66 @@ def test_silence_is_the_default_and_a_picked_sound_is_remembered(tmp_path):
         assert db.get_setting(SETTING_KEY, "") == str(stored)
     finally:
         db.close()
+
+
+# ------------------------------------------------------------ built-in sound
+def test_the_built_in_rain_ships_with_the_app():
+    import wave
+
+    from app.core.study.sounds import builtin_sound_path
+
+    path = builtin_sound_path()
+    assert path.is_file(), "the packaged build needs assets/rain-loop.wav"
+    with wave.open(str(path)) as handle:
+        assert handle.getnchannels() == 1
+        assert handle.getframerate() == 48000
+        assert handle.getsampwidth() == 2
+        # 76.776 s: the crossfaded loop, not the 80.776 s source.
+        assert handle.getnframes() == 3685248
+
+
+def test_the_loop_point_does_not_click():
+    """The seam must be smoother than the signal's own adjacent-sample steps."""
+    import statistics
+    import struct
+    import wave
+
+    from app.core.study.sounds import builtin_sound_path
+
+    with wave.open(str(builtin_sound_path())) as handle:
+        total = handle.getnframes()
+        handle.setpos(total - 400)
+        tail = struct.unpack("<400h", handle.readframes(400))
+        handle.setpos(0)
+        head = struct.unpack("<400h", handle.readframes(400))
+    seam = abs(head[0] - tail[-1])
+    typical_step = statistics.mean(abs(a - b) for a, b in zip(tail, tail[1:]))
+    assert seam <= max(400, typical_step * 2), f"seam {seam} vs step {typical_step}"
+
+
+def test_a_session_plays_the_built_in_rain_without_choosing_anything(tmp_path):
+    from app.core.study.sounds import builtin_sound_path
+
+    db = Database(tmp_path / "t.db").connect()
+    try:
+        assert db.get_setting("study_sound_enabled", True) is True
+        assert db.get_setting("study_sound_path", "") == ""
+        assert builtin_sound_path().is_file()
+    finally:
+        db.close()
+
+
+def test_silence_sticks_and_the_built_in_can_come_back(tmp_path):
+    from app.core.study.sounds import ENABLED_KEY, SETTING_KEY
+
+    db = Database(tmp_path / "t.db").connect()
+    try:
+        db.set_setting(ENABLED_KEY, False)            # he unticked the box
+        assert db.get_setting(ENABLED_KEY, True) is False
+        db.set_setting(SETTING_KEY, "/tmp/mine.mp3")  # his own file
+        db.set_setting(ENABLED_KEY, True)
+        assert db.get_setting(SETTING_KEY, "") == "/tmp/mine.mp3"
+        db.set_setting(SETTING_KEY, "")               # back to the built-in
+        assert db.get_setting(SETTING_KEY, "") == ""
+    finally:
+        db.close()

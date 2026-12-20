@@ -82,6 +82,10 @@ datas = [
     # __file__ resolves inside _internal, so this lands exactly where the code
     # looks (found by the Linux smoke build - this is why we smoke-build).
     (str(ROOT / "app" / "database" / "schema.sql"), "app/database"),
+    # The built-in study sound. app/resources.py resolves it from
+    # bundle_dir()/assets, which is this same folder once frozen; without this
+    # line the packaged build would have the feature and not the file.
+    (str(ROOT / "assets" / "rain-loop.wav"), "assets"),
 ]
 
 icon_opt = str(ROOT / "assets" / "app.ico") if is_windows else None

@@ -163,18 +163,52 @@ def test_settings_offers_the_study_sound_and_can_go_back_to_silence(qapp, tmp_pa
     service.start()
     try:
         dialog = SettingsDialog(service)
-        assert dialog.sound_choose.text()
-        assert dialog.sound_path.isReadOnly() is True
-        assert service.study_sound_path() == ""
+        # A session has rain without him choosing anything.
+        assert service.study_sound_enabled() is True
+        assert service.study_sound_is_builtin() is True
+        assert service.study_sound_path().endswith("rain-loop.wav")
+        assert dialog.sound_enabled.isChecked() is True
+        assert dialog.sound_path.text() == ""
 
         source = tmp_path / "rain.mp3"
         source.write_bytes(b"ID3" + b"0" * 100)
         stored = service.import_study_sound(str(source))
         assert stored.endswith(".mp3")
         assert service.study_sound_path() == stored
+        assert service.study_sound_is_builtin() is False
 
-        dialog._clear_sound()
+        dialog._use_builtin_sound()
+        assert service.study_sound_is_builtin() is True
+        assert service.study_sound_path().endswith("rain-loop.wav")
+
+        # Unticking is silence, and it sticks.
+        dialog.sound_enabled.setChecked(False)
+        assert service.study_sound_enabled() is False
         assert service.study_sound_path() == ""
-        assert dialog.sound_path.text() == ""
+        dialog.sound_enabled.setChecked(True)
+        assert service.study_sound_path().endswith("rain-loop.wav")
+    finally:
+        service.stop(backup=False)
+
+
+def test_a_session_starts_the_built_in_rain_on_a_gapless_loop(qapp):
+    """The app's own audio path: a WAV goes to QSoundEffect, looped forever."""
+    pytest.importorskip("PySide6", reason="PySide6 is optional (GUI extra)")
+    from PySide6.QtMultimedia import QSoundEffect
+
+    from app.ui.qt.demo import demo_service
+    from app.ui.qt.main_window import MainWindow
+
+    service = demo_service()
+    service.start()
+    try:
+        window = MainWindow(service)
+        window._start_study_sound()
+        player = window._study_player
+        assert isinstance(player, QSoundEffect), "a WAV must use the gapless loop path"
+        assert player.loopCount() == int(QSoundEffect.Infinite.value)
+        assert player.source().toLocalFile().endswith("rain-loop.wav")
+        window._stop_study_sound()
+        assert window._study_player is None
     finally:
         service.stop(backup=False)

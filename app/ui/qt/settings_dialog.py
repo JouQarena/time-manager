@@ -209,18 +209,23 @@ class SettingsDialog(QDialog):
         # ---------------------------------------------------------- study sound
         self.sound_box = QGroupBox()
         sound_form = QFormLayout(self.sound_box)
+        self.sound_enabled = QCheckBox()
+        self.sound_enabled.setChecked(service.study_sound_enabled())
+        self.sound_enabled.toggled.connect(self._toggle_sound)
+        sound_form.addRow("", self.sound_enabled)
         sound_row = QHBoxLayout()
         self.sound_choose = QPushButton()
         self.sound_choose.setObjectName("Ghost")
         self.sound_choose.clicked.connect(self._choose_sound)
         sound_row.addWidget(self.sound_choose)
-        self.sound_path = QLineEdit(service.study_sound_path())
+        stored = service.study_sound_path()
+        self.sound_path = QLineEdit("" if service.study_sound_is_builtin() else stored)
         self.sound_path.setReadOnly(True)
         sound_row.addWidget(self.sound_path, 1)
-        self.sound_clear = QPushButton()
-        self.sound_clear.setObjectName("Ghost")
-        self.sound_clear.clicked.connect(self._clear_sound)
-        sound_row.addWidget(self.sound_clear)
+        self.sound_builtin = QPushButton()
+        self.sound_builtin.setObjectName("Ghost")
+        self.sound_builtin.clicked.connect(self._use_builtin_sound)
+        sound_row.addWidget(self.sound_builtin)
         sound_holder = QWidget()
         sound_holder.setLayout(sound_row)
         self._sound_label = QLabel()
@@ -340,11 +345,12 @@ class SettingsDialog(QDialog):
 
         self.sound_box.setTitle(tr("set.group_study_sound"))
         self._sound_label.setText(tr("set.study_sound"))
+        self.sound_enabled.setText(tr("set.study_sound_enabled"))
         self.sound_choose.setText(tr("set.study_sound_choose"))
-        self.sound_clear.setText(tr("set.study_sound_clear"))
+        self.sound_builtin.setText(tr("set.study_sound_builtin"))
         self.sound_hint.setText(tr("set.study_sound_hint"))
         if not self.sound_path.text():
-            self.sound_path.setPlaceholderText(tr("set.study_sound_none"))
+            self.sound_path.setPlaceholderText(tr("set.study_sound_builtin"))
 
         self.protect_box.setTitle(tr("set.group_strict"))
         self.watchdog.setText(tr("set.watchdog"))
@@ -399,14 +405,20 @@ class SettingsDialog(QDialog):
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, tr("set.group_study_sound"), str(exc))
             return
+        self.sound_enabled.setChecked(True)
         self.sound_path.setText(stored)
         self.sound_path.setPlaceholderText("")
 
-    def _clear_sound(self) -> None:
-        """Back to silence. The stored file stays on disk, it is just unused."""
-        self.service.clear_study_sound()
+    def _toggle_sound(self, enabled: bool) -> None:
+        """The switch: off means silence for every future session too."""
+        self.service.set_study_sound_enabled(bool(enabled))
+
+    def _use_builtin_sound(self) -> None:
+        """Back to the bundled rain, dropping his own file from the choice."""
+        self.service.use_builtin_study_sound()
+        self.sound_enabled.setChecked(True)
         self.sound_path.setText("")
-        self.sound_path.setPlaceholderText(tr("set.study_sound_none"))
+        self.sound_path.setPlaceholderText(tr("set.study_sound_builtin"))
 
     def _backup(self) -> None:
         try:

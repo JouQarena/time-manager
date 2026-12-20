@@ -28,8 +28,20 @@ from pathlib import Path
 ALLOWED_EXTENSIONS = (".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".opus")
 MAX_SOUND_BYTES = 25 * 1024 * 1024
 
-#: Settings key holding the stored sound, "" for silence.
+#: Settings key holding a sound he chose himself. "" means "use the built-in".
 SETTING_KEY = "study_sound_path"
+#: Settings key for the on/off switch. Default on: a session has rain without
+#: him choosing anything, which is what he asked for.
+ENABLED_KEY = "study_sound_enabled"
+#: The built-in sound's file name inside `assets/`.
+BUILTIN_NAME = "rain-loop.wav"
+
+
+def builtin_sound_path() -> Path:
+    """Where the bundled rain loop lives, from source or from a frozen build."""
+    from app.resources import rain_loop_path
+
+    return rain_loop_path()
 
 
 class SoundLibrary:
@@ -73,6 +85,17 @@ class SoundLibrary:
         finally:
             temp.unlink(missing_ok=True)
         return target, sha
+
+    def bundled_copy(self, destination: Path | None = None) -> Path | None:
+        """Copy the built-in rain into the library (None when it is missing)."""
+        source = builtin_sound_path()
+        if not source.is_file():
+            return None
+        target = destination or (self.root / BUILTIN_NAME)
+        self.root.mkdir(parents=True, exist_ok=True)
+        if not target.is_file():
+            shutil.copy2(source, target)
+        return target
 
     def remove_file(self, path: str | Path) -> None:
         """Delete a stored sound (never anything outside the library)."""
