@@ -45,6 +45,10 @@ from app.core.monitoring.monitor import MonitorLoop
 from app.core.pause import PauseController
 from app.core.rules.engine import RuleEngine
 from app.core.rules.models import Rule
+from app.core.study.importer import ImportResult, import_study_plan
+from app.core.study.models import StudySession
+from app.core.study.policy import AllowlistPolicy
+from app.core.study.runner import ActiveSession, StudySessionMachine
 from app.core.security import BypassWatch, LifecycleAudit, UsageFloor, floor_path_for
 from app.core.timeutils import local_day_str
 from app.core.tracking.tracker import Tracker
@@ -132,6 +136,13 @@ class Snapshot:
     #: domain -> data URL of the page icon the browser reported ("" when the
     #: browser had none). The UI decides how to draw it.
     web_icons: dict[str, str] = field(default_factory=dict)
+    #: Dated study sittings, in clock order, plus the one running now and the
+    #: next one. Empty lists mean "nothing scheduled", which the screen says
+    #: instead of drawing an empty table.
+    study_sessions: list[dict] = field(default_factory=list)
+    study_active: dict | None = None
+    study_next: dict | None = None
+    study_count: int = 0
 
     def to_dict(self) -> dict:
         """JSON-safe projection for `--status-json` and the GUI."""
@@ -196,6 +207,12 @@ class Snapshot:
                 }
                 for r in self.rules
             ],
+            "study": {
+                "count": self.study_count,
+                "sessions": list(self.study_sessions),
+                "active": dict(self.study_active) if self.study_active else None,
+                "next": dict(self.study_next) if self.study_next else None,
+            },
             "storage": {"db_path": self.db_path, "profile_dir": self.profile_dir},
             "security": dict(self.security),
         }
@@ -208,6 +225,20 @@ class AgentAlreadyRunning(RuntimeError):
             if pid else "Another Time Manager instance is already running."
         )
         self.pid = pid
+
+
+def _session_payload(item: ActiveSession | None) -> dict | None:
+    """One sitting as the status surface shows it (None when there is none)."""
+    if item is None:
+        return None
+    payload = item.session.to_dict()
+    payload.update({
+        "started_at": item.started.isoformat(),
+        "ends_at": item.ends.isoformat(),
+        "elapsed_seconds": item.elapsed_seconds,
+        "remaining_seconds": item.remaining_seconds,
+    })
+    return payload
 
 
 def build_notifier() -> Notifier:
@@ -254,6 +285,7 @@ class AgentService:
         self.detectors = None  # DetectorHost, built on start()
         self.detector_report = None  # PluginReport from the last start()
         self.closer: ProcessCloser | None = None
+        self.study: StudySessionMachine | None = None
         self.token: str = ""
         self.last_error: str = ""
         self.degraded: str = ""
@@ -398,6 +430,23 @@ class AgentService:
                 self.clock, closer=self.closer, guard=guard,
                 interval=float(self.db.get_setting("monitoring_interval", 1.0) or 1.0),
             )
+            # Dated study sessions. Their own closer keeps study closes out of
+            # the rule enforcement log, whose rule_id is a foreign key.
+            self.study = StudySessionMachine(
+                self.db, self.clock,
+                policy=AllowlistPolicy(
+                    extra_protected=protected,
+                    always_allowed=("TimeManagerTray.exe", "TimeManager.exe"),
+                ),
+                closer=ProcessCloser(
+                    controller,
+                    graceful_timeout=float(
+                        self.db.get_setting("graceful_close_timeout_seconds", 6) or 6
+                    ),
+                ),
+                notifier=notifier,
+            )
+            self.monitor.set_study_machine(self.study)
             self.monitor.set_web_state_provider(self.bridge.web_state)
             self.monitor.set_tick_hook(lambda report: self.bridge.on_tick(report.outcomes))
             self.monitor.set_pause_provider(self.pause_ctl)
@@ -513,6 +562,7 @@ class AgentService:
             self.engine = None
             self.closer = None
             self.pause_ctl = None
+            self.study = None
         self._lock.release()
 
     @property
@@ -694,6 +744,33 @@ class AgentService:
         self.bridge.browsers.forget_all() if self.bridge else None  # noqa: B018
         self._push_rules()
 
+    # ------------------------------------------------ dated study sessions
+    def study_sessions(self) -> list[StudySession]:
+        """Every dated sitting, in clock order (empty means none imported)."""
+        if self.db is None:
+            return []
+        return self.db.list_study_sessions()
+
+    def import_study_plan(self, text: str) -> ImportResult:
+        """Read an instinct-study-plan/1 document; writes nothing if any entry fails."""
+        if self.db is None:
+            raise RuntimeError("The agent is not running.")
+        return import_study_plan(self.db, text)
+
+    def save_study_session(self, session: StudySession) -> int:
+        """Create or update one sitting; returns its id."""
+        if self.db is None:
+            raise RuntimeError("The agent is not running.")
+        if session.id is None:
+            return self.db.add_study_session(session)
+        self.db.update_study_session(session)
+        return session.id
+
+    def delete_study_session(self, session_id: int) -> bool:
+        if self.db is None:
+            return False
+        return self.db.delete_study_session(session_id)
+
     def set_rule_enabled(self, rule_id: int, enabled: bool) -> None:
         assert self.db is not None
         rule = self.db.get_rule(rule_id)
@@ -822,6 +899,17 @@ class AgentService:
                 snap.closes = stats.closes
                 snap.thread_running = bool(self.monitor.running)
                 snap.last_sleep_gap = stats.last_gap_seconds
+
+            try:
+                sessions = self.db.list_study_sessions()
+                snap.study_count = len(sessions)
+                snap.study_sessions = [item.to_dict() for item in sessions]
+                enabled = [item for item in sessions if item.enabled]
+                now_local = self.clock.local_now().astimezone()
+                snap.study_active = _session_payload(active_session(enabled, now_local))
+                snap.study_next = _session_payload(next_session(enabled, now_local))
+            except Exception:  # noqa: BLE001 - a broken plan must not hide status
+                log.debug("Could not read the study sessions.", exc_info=True)
 
             snap.security = self._security_section(day)
         return snap

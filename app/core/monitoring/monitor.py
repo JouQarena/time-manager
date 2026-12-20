@@ -65,6 +65,7 @@ class TickReport:
     resolved_detail: dict[int, str]
     sleep_gap_seconds: float = 0.0
     error: str = ""
+    study: object | None = None  # StudyTick when a study session is running
 
 
 class MonitorLoop:
@@ -108,11 +109,16 @@ class MonitorLoop:
         self._was_paused = False
         self._bypass_watch = None  # Phase 7: optional BypassWatch
         self._browsers_connected_provider = None  # Phase 7: () -> int
+        self._study = None  # StudySessionMachine: dated study sessions
 
     # ------------------------------------------------------------------ wiring
     def set_web_state_provider(self, provider) -> None:
         """Phase 4: callable returning {domain: mono_of_last_activity}."""
         self._web_state_provider = provider
+
+    def set_study_machine(self, machine) -> None:
+        """Dated study sessions: reminded, then allow-listed, on every tick."""
+        self._study = machine
 
     def set_pause_provider(self, provider) -> None:
         """Phase 5: an object with `suppresses(rule)` / `state(rules)`.
@@ -216,6 +222,16 @@ class MonitorLoop:
         outcomes = self._engine.tick(resolved.activities)
         records = self._executor.handle(outcomes, snapshot, day)
 
+        study_tick = None
+        if self._study is not None:
+            # A study session is the inverse of a rule: while one runs, only
+            # its allowed apps stay open. Its own closer keeps its results out
+            # of the rule enforcement log, which has a foreign key to rules.
+            try:
+                study_tick = self._study.tick(snapshot)
+            except Exception:  # noqa: BLE001 - never lose the rules loop to it
+                log.exception("Study session tick failed; continuing.")
+
         if self._bypass_watch is not None:
             # Phase 7: observe runtime bypass signals (silent extension while
             # a STRICT website rule is armed). Observation failures must never
@@ -246,6 +262,7 @@ class MonitorLoop:
         report = TickReport(
             day=day, outcomes=outcomes, records=records, snapshot=snapshot,
             resolved_detail=resolved.detail, sleep_gap_seconds=gap or 0.0,
+            study=study_tick,
         )
         if self._tick_hook is not None:
             try:
