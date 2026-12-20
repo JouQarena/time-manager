@@ -16,12 +16,13 @@ import threading
 from pathlib import Path
 
 from app.core.rules.models import Rule
+from app.core.study.models import StudySession
 from app.core.timeutils import monotonic, utcnow_iso
 from app.core.types import RuleState
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 _SCHEMA_SQL = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
 
 # v4 (weekly limits): SQLite cannot relax a table CHECK in place, so an
@@ -61,6 +62,29 @@ DROP TABLE rules;
 ALTER TABLE rules_v4 RENAME TO rules;
 CREATE INDEX IF NOT EXISTS idx_rules_type ON rules(type);
 CREATE INDEX IF NOT EXISTS idx_rules_enabled ON rules(enabled);
+"""
+
+# v5 (study sessions): the same DDL schema.sql carries, repeated here for a
+# profile created before the table existed. Additive only: nothing existing is
+# rebuilt, so rules, usage and enforcement rows keep their ids and their rows.
+_STUDY_SESSIONS_V5 = """
+CREATE TABLE IF NOT EXISTS study_sessions (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    date              TEXT NOT NULL,
+    start_time        TEXT NOT NULL,
+    duration_seconds  INTEGER NOT NULL CHECK (duration_seconds BETWEEN 60 AND 86400),
+    subject           TEXT NOT NULL,
+    name              TEXT NOT NULL,
+    pdf_path          TEXT NOT NULL,
+    allowed_apps_json TEXT NOT NULL DEFAULT '[]',
+    counted_apps_json TEXT NOT NULL DEFAULT '[]',
+    enabled           INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_study_sessions_date ON study_sessions(date, start_time);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_study_sessions_identity
+    ON study_sessions(date, start_time, subject, name);
 """
 
 DEFAULT_SETTINGS: dict[str, object] = {
@@ -123,6 +147,10 @@ class DatabaseError(RuntimeError):
     pass
 
 
+class StudySessionDuplicate(DatabaseError):
+    """A sitting with the same date, start, subject and name already exists."""
+
+
 class Database:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -182,6 +210,8 @@ class Database:
         current = row["v"] if row and row["v"] is not None else 0
         if current < 4:
             self._migrate_rules_weekly()
+        if current < 5:
+            self._migrate_study_sessions()
         if current < SCHEMA_VERSION:
             self._conn.execute(
                 "INSERT OR REPLACE INTO schema_version(version, applied_at) VALUES(?, ?)",
@@ -212,6 +242,25 @@ class Database:
             raise
         finally:
             self._conn.execute("PRAGMA foreign_keys=ON")
+
+    def _migrate_study_sessions(self) -> None:
+        """v4 -> v5: add the dated study-session table.
+
+        Additive: no existing table is touched, so every rule, usage row and
+        enforcement row survives untouched. A fresh database already has the
+        table from schema.sql, so this returns immediately; an older profile
+        gets the same DDL here, which is why the version bump is honest rather
+        than decorative.
+        """
+        assert self._conn is not None
+        row = self._conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='study_sessions'"
+        ).fetchone()
+        if row is not None:
+            return
+        log.info("Migrating the database to schema v5 (study sessions).")
+        self._conn.executescript(_STUDY_SESSIONS_V5)
+        self._conn.commit()
 
     def _seed_settings(self) -> None:
         assert self._conn is not None
@@ -276,6 +325,100 @@ class Database:
                 sql += " WHERE enabled=1"
             sql += " ORDER BY name"
             return [Rule.from_row(r) for r in self.conn.execute(sql).fetchall()]
+
+    # --------------------------------------------------------- study sessions
+    def add_study_session(self, session: StudySession) -> int:
+        """Insert one dated sitting; a repeated sitting raises instead of doubling."""
+        values = session.to_db_values()
+        values.pop("id", None)
+        with self._lock:
+            try:
+                cur = self.conn.execute(
+                    """INSERT INTO study_sessions(date,start_time,duration_seconds,subject,
+                       name,pdf_path,allowed_apps_json,counted_apps_json,enabled,
+                       created_at,updated_at)
+                       VALUES(:date,:start_time,:duration_seconds,:subject,:name,:pdf_path,
+                       :allowed_apps_json,:counted_apps_json,:enabled,:now,:now)""",
+                    {**values, "now": utcnow_iso()},
+                )
+            except sqlite3.IntegrityError as exc:
+                raise StudySessionDuplicate(
+                    f"{session.date} {session.start_time} {session.subject} "
+                    f"({session.name}) is already scheduled."
+                ) from exc
+            self.conn.commit()
+            assert cur.lastrowid is not None
+            return cur.lastrowid
+
+    def update_study_session(self, session: StudySession) -> None:
+        if session.id is None:
+            raise DatabaseError("Cannot update a study session without id.")
+        values = session.to_db_values()
+        with self._lock:
+            try:
+                cur = self.conn.execute(
+                    """UPDATE study_sessions SET date=:date,start_time=:start_time,
+                       duration_seconds=:duration_seconds,subject=:subject,name=:name,
+                       pdf_path=:pdf_path,allowed_apps_json=:allowed_apps_json,
+                       counted_apps_json=:counted_apps_json,enabled=:enabled,
+                       updated_at=:now WHERE id=:id""",
+                    {**values, "now": utcnow_iso()},
+                )
+            except sqlite3.IntegrityError as exc:
+                raise StudySessionDuplicate(
+                    f"{session.date} {session.start_time} {session.subject} "
+                    f"({session.name}) is already scheduled."
+                ) from exc
+            self.conn.commit()
+            if cur.rowcount == 0:
+                raise DatabaseError(f"No study session with id={session.id}.")
+
+    def delete_study_session(self, session_id: int) -> bool:
+        with self._lock:
+            cur = self.conn.execute("DELETE FROM study_sessions WHERE id=?", (session_id,))
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def get_study_session(self, session_id: int) -> StudySession | None:
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM study_sessions WHERE id=?", (session_id,)
+            ).fetchone()
+        return StudySession.from_row(row) if row else None
+
+    def list_study_sessions(
+        self,
+        *,
+        first_day: str | None = None,
+        last_day: str | None = None,
+        enabled_only: bool = False,
+    ) -> list[StudySession]:
+        """Sessions in clock order, optionally limited to a range of local days."""
+        sql = "SELECT * FROM study_sessions"
+        clauses: list[str] = []
+        params: list[object] = []
+        if first_day is not None:
+            clauses.append("date >= ?")
+            params.append(first_day)
+        if last_day is not None:
+            clauses.append("date <= ?")
+            params.append(last_day)
+        if enabled_only:
+            clauses.append("enabled=1")
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY date, start_time, id"
+        with self._lock:
+            rows = self.conn.execute(sql, tuple(params)).fetchall()
+        return [StudySession.from_row(row) for row in rows]
+
+    def study_sessions_on(self, day: str, *, enabled_only: bool = True) -> list[StudySession]:
+        return self.list_study_sessions(first_day=day, last_day=day, enabled_only=enabled_only)
+
+    def count_study_sessions(self) -> int:
+        with self._lock:
+            row = self.conn.execute("SELECT COUNT(*) AS n FROM study_sessions").fetchone()
+        return int(row["n"] or 0) if row else 0
 
     # ---------------------------------------------------------------- sessions
     def open_session(

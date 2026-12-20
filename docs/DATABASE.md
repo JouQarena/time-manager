@@ -3,7 +3,7 @@
 SQLite, WAL mode, single file: `%APPDATA%\TimeManager\timemanager.db`.
 All access centralized in `app/database/db.py`. Migrations are additive and
 versioned in `schema_version`. Canonical DDL lives in `app/database/schema.sql`
-(current version: **3**). Usage floors (Phase 7) are deliberately *not* in
+(current version: **5**). Usage floors (Phase 7) are deliberately *not* in
 this database — see `docs/PHASE7.md`.
 
 ## Tables
@@ -11,7 +11,7 @@ this database — see `docs/PHASE7.md`.
 ### `schema_version`
 | col | type | notes |
 |---|---|---|
-| version | INTEGER PK | current = 3 |
+| version | INTEGER PK | current = 5 |
 | applied_at | TEXT | ISO-8601 UTC |
 
 ### `rules`
@@ -105,6 +105,33 @@ Append-only (pruned) for sleep/skew detection.
 | monotonic | REAL NOT NULL | monotonic at that wall time |
 | note | TEXT NULL | e.g. `suspend suspected`, `clock jumped +300s` |
 
+### `study_sessions` (schema v5)
+One row per dated study sitting. Deliberately separate from `rules`: a rule
+answers "how much of this app is allowed today", a session answers "on this
+date, at this time, study this subject with these apps allowed and nothing
+else". Added in v5, which is additive only: nothing existing is rebuilt, so
+every rule, usage row and enforcement row keeps its id.
+
+| col | type | notes |
+|---|---|---|
+| id | INTEGER PK AUTOINCREMENT | |
+| date | TEXT NOT NULL | local `YYYY-MM-DD`; local wall clock like a rule's schedule window |
+| start_time | TEXT NOT NULL | local `HH:MM`, whole minutes |
+| duration_seconds | INTEGER NOT NULL | `CHECK BETWEEN 60 AND 86400` |
+| subject | TEXT NOT NULL | e.g. `منطق` |
+| name | TEXT NOT NULL | what he sees, page range included |
+| pdf_path | TEXT NOT NULL | the document the session opens |
+| allowed_apps_json | TEXT NOT NULL DEFAULT `'[]'` | JSON exe list: everything else is asked to close |
+| counted_apps_json | TEXT NOT NULL DEFAULT `'[]'` | JSON exe list, a subset of the allowed list: foreground time counts as studying |
+| enabled | INTEGER NOT NULL DEFAULT 1 | 0/1 |
+| created_at / updated_at | TEXT NOT NULL | ISO-8601 UTC |
+
+Indexes: `(date, start_time)` for the agenda screen, and a UNIQUE index on
+`(date, start_time, subject, name)` so importing the same plan twice is refused
+by the database instead of silently doubling his timetable. A session's
+allow-list is stored on the session itself; a run in progress is not affected
+by editing a later session.
+
 ## Write discipline
 
 - No per-second rows. Heartbeats `UPDATE usage_sessions SET duration_seconds=…`
@@ -125,5 +152,6 @@ rules 1──∞ daily_usage (per local day)
 rules 1──1 enforcement_state (current day)
 rules 1──∞ enforcement_log (audit trail)
 agent_audit (security lifecycle log)
+study_sessions (dated sittings, independent of rules)
 settings (k/v)   browser_events (log)   clock_log (log)
 ```

@@ -121,3 +121,28 @@ CREATE TABLE IF NOT EXISTS agent_audit (
 );
 CREATE INDEX IF NOT EXISTS idx_agent_audit_kind ON agent_audit(kind);
 CREATE INDEX IF NOT EXISTS idx_agent_audit_time ON agent_audit(recorded_at);
+
+-- v5 (study sessions): one dated sitting per row.
+-- A session is not a rule: it is a single local date and start time, with the
+-- allow-list that applies while it runs. `date` and `start_time` are local
+-- wall clock, the same basis as a rule's schedule window, so a session moves
+-- with the machine's own clock instead of firing an hour off after a DST
+-- change. The unique index makes an import idempotent: the same sitting
+-- imported twice is refused by the database, never duplicated.
+CREATE TABLE IF NOT EXISTS study_sessions (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    date              TEXT NOT NULL,            -- local YYYY-MM-DD
+    start_time        TEXT NOT NULL,            -- local HH:MM
+    duration_seconds  INTEGER NOT NULL CHECK (duration_seconds BETWEEN 60 AND 86400),
+    subject           TEXT NOT NULL,
+    name              TEXT NOT NULL,
+    pdf_path          TEXT NOT NULL,
+    allowed_apps_json TEXT NOT NULL DEFAULT '[]',
+    counted_apps_json TEXT NOT NULL DEFAULT '[]',
+    enabled           INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_study_sessions_date ON study_sessions(date, start_time);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_study_sessions_identity
+    ON study_sessions(date, start_time, subject, name);
