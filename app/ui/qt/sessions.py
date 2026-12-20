@@ -121,6 +121,13 @@ class SessionsPage(QWidget):
         self.banner.setVisible(False)
         outer.addWidget(self.banner)
 
+        # Shown only when this build cannot open the reader (for example a
+        # packaged build missing QtPdf). It never blocks the rest of the page.
+        self.reader_note = label("", "CardSub", wrap=True)
+        self.reader_note.setObjectName("ReaderNote")
+        self.reader_note.setVisible(False)
+        outer.addWidget(self.reader_note)
+
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.NoFrame)
@@ -174,6 +181,11 @@ class SessionsPage(QWidget):
         self.banner_label.setText(banner_text)
         self.banner.setProperty("role", "ok" if view.banner else "info")
         self.empty.setVisible(view.empty)
+
+    def set_reader_note(self, text: str) -> None:
+        """Say why the reader cannot open, or clear the note with ""."""
+        self.reader_note.setText(text)
+        self.reader_note.setVisible(bool(text))
 
     def retranslate(self) -> None:
         self.title_label.setText(tr("study.title"))

@@ -76,8 +76,23 @@ class StudyPdfWindow(QMainWindow):
 
     # ------------------------------------------------------------------ pages
     def _jump(self, page: int) -> None:
+        """Open at `page` (1-based), whatever the navigator's API is called.
+
+        Qt 6.12's QPdfPageNavigator offers `jump(page, zoom)`; older bindings
+        had `jumpToPage(page)`. Asking for the one that exists beats guessing
+        and failing quietly, which is how a reader silently opens at page 1.
+        """
+        target = max(0, int(page) - 1)
+        navigator = self.view.pageNavigator()
         try:
-            self.view.pageNavigator().jumpToPage(max(0, int(page) - 1))
+            if hasattr(navigator, "jumpToPage"):
+                navigator.jumpToPage(target)
+            elif hasattr(navigator, "jump"):
+                from PySide6.QtCore import QPointF
+
+                navigator.jump(target, QPointF(0.0, 0.0))
+            else:  # pragma: no cover - no known Qt lacks both
+                log.warning("This Qt build cannot jump to a page; opening at the start.")
         except Exception:  # noqa: BLE001 - a bad page must not break the window
             log.warning("Could not jump to page %s in %s", page, self.path, exc_info=True)
 

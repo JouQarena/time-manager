@@ -250,3 +250,42 @@ def test_the_status_surface_reports_the_running_sitting(tmp_path):
         assert view.banner
     finally:
         service.stop(backup=False)
+
+
+def test_a_missing_reader_does_not_take_the_window_down(qapp, monkeypatch):
+    """A build without QtPdf must start, list sessions and say what is missing."""
+    import sys
+
+    pytest.importorskip("PySide6", reason="PySide6 is optional (GUI extra)")
+    from app.ui.qt.demo import demo_service
+    from app.ui.qt.main_window import MainWindow
+
+    service = demo_service()
+    service.start()
+    try:
+        window = MainWindow(service)
+        # Make the reader's module unimportable, exactly as a bundle without
+        # PySide6.QtPdf behaves at runtime.
+        monkeypatch.setitem(sys.modules, "app.ui.qt.pdf_reader", None)
+        window._open_study_reader({
+            "id": 1, "date": "2026-12-21", "start_time": "16:00",
+            "duration_seconds": 3600, "subject": "منطق",
+            "name": "منطق · صفحة 1 لصفحة 21", "pdf_path": "المنطق.pdf",
+            "allowed_apps": ["timemanagertray.exe"],
+            "counted_apps": ["timemanagertray.exe"], "enabled": True,
+        })
+        assert window._study_window is None
+        assert window.sessions.reader_note.isHidden() is False
+        assert window.sessions.reader_note.text()
+        # The rest of the screen still works.
+        window._select_nav("sessions")
+        window.refresh()
+        assert window.pages.currentWidget() is window.sessions
+    finally:
+        service.stop(backup=False)
+
+
+def test_the_reader_selftest_reports_a_working_build():
+    from app.main import cmd_reader_selftest
+
+    assert cmd_reader_selftest() == 0

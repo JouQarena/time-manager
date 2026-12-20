@@ -416,7 +416,8 @@ def test_render_screenshots_produces_real_pngs(qapp, tmp_path, service):
     written = render_screenshots(tmp_path, service=service)
     names = {path.name for path in written}
     assert names == {"dashboard.png", "dashboard-ar.png", "reports.png",
-                     "reports-ar.png", "tour.png", "tour-ar.png",
+                     "reports-ar.png", "sessions.png", "sessions-ar.png",
+                     "tour.png", "tour-ar.png",
                      "rule_editor.png", "rule_editor-ar.png",
                      "settings.png", "settings-ar.png",
                      "extension_help.png", "extension_help-ar.png"}
@@ -428,7 +429,7 @@ def test_render_screenshots_produces_real_pngs(qapp, tmp_path, service):
 
 def test_render_screenshots_creates_demo_data_when_asked(qapp, tmp_path):
     written = render_screenshots(tmp_path)  # no service: uses the demo
-    assert len(written) == 12
+    assert len(written) == 14
     assert all(path.exists() for path in written)
 
 

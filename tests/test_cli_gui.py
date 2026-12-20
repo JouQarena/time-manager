@@ -142,6 +142,7 @@ def test_gui_shot_writes_screenshots(tmp_path):
                      "extension_help-ar.png", "extension_help.png",
                      "reports-ar.png", "reports.png",
                      "rule_editor-ar.png", "rule_editor.png",
+                     "sessions-ar.png", "sessions.png",
                      "settings-ar.png", "settings.png",
                      "tour-ar.png", "tour.png"]
     assert "wrote" in result.stdout

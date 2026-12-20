@@ -16,6 +16,7 @@ echo "== frozen smoke checks =="
 ./dist/TimeManager/TimeManager --init-db --db /tmp/tm-smoke.db
 ./dist/TimeManager/TimeManager --status --db /tmp/tm-smoke.db
 ./dist/TimeManager/TimeManager --security --db /tmp/tm-smoke.db
+./dist/TimeManager/TimeManager --reader-selftest
 ./dist/TimeManager/TimeManager --simulate 5 --tick 5
 ./dist/TimeManager/TimeManager --detector-selftest | tail -1
 rm -f /tmp/tm-smoke.db*

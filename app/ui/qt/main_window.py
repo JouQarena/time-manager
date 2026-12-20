@@ -42,7 +42,6 @@ from app.ui.qt.language import (apply_language_for, language_choices,
 from app.ui.qt.widgets import (Chip, EmptyState, Panel, RuleCard, SecurityBanner,
                                StatTileCard, label)
 from app.ui.qt.reports import ReportsPage
-from app.ui.qt.pdf_reader import StudyPdfWindow
 from app.ui.qt.sessions import SessionsPage
 from app.core.study.activity import StudyActivityProbe
 from app.core.study.progress import resolve_session_file
@@ -339,7 +338,7 @@ class MainWindow(QMainWindow):
 
         # The study reader: opened by the monitor's session state, never by a
         # click, and it publishes focus signals the machine reads.
-        self._study_window: StudyPdfWindow | None = None
+        self._study_window = None
         self._study_probe = StudyActivityProbe()
         self._study_player = None
         self._study_audio = None
@@ -485,6 +484,19 @@ class MainWindow(QMainWindow):
             counted_apps=tuple(active.get("counted_apps") or ()),
             enabled=bool(active.get("enabled", True)),
         )
+        try:
+            from app.ui.qt.pdf_reader import StudyPdfWindow
+        except Exception as exc:  # noqa: BLE001 - a missing QtPdf must not kill the GUI
+            # A packaged build once shipped without PySide6.QtPdf and the whole
+            # window failed to construct. The reader is optional equipment: the
+            # rules, the sessions and the allow-list all work without it, so it
+            # says what is missing and steps aside.
+            log.warning("The study reader is unavailable: %s", exc)
+            self.sessions.set_reader_note(
+                tr("study.reader_unavailable", detail=str(exc))
+            )
+            return
+        self.sessions.set_reader_note("")
         path = resolve_session_file(session, self.service.db)
         if path is None:
             # Ask once, at the moment the file is needed, then remember the

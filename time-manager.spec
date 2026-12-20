@@ -105,6 +105,14 @@ hiddenimports = [
     "app.cli.simulate",
     "app.cli.detector_selftest",
     "app.ui.qt.app",
+    # Imported lazily so the app can start without them: the study reader
+    # (QtPdf) and the study sound (QtMultimedia). PyInstaller's static scan
+    # cannot see an import inside a function, and these three were previously
+    # in `excludes`, which is how a build shipped without QtPdf and died on
+    # "No module named 'PySide6.QtPdf'" the first time a session opened.
+    "PySide6.QtPdf",
+    "PySide6.QtPdfWidgets",
+    "PySide6.QtMultimedia",
 ]
 if is_windows:
     hiddenimports += [
@@ -130,8 +138,6 @@ excludes = [
     "PySide6.QtQuick3D",
     "PySide6.QtCharts",
     "PySide6.QtDataVisualization",
-    "PySide6.QtPdf",
-    "PySide6.QtPdfWidgets",
     "PySide6.QtSql",
     "PySide6.QtTest",
     "PySide6.QtDesigner",

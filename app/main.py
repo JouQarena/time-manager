@@ -372,6 +372,120 @@ def cmd_status_json(db_path: str | None, *, include_history: bool = True) -> int
     return 0
 
 
+def cmd_reader_selftest() -> int:
+    """Prove the study reader works in *this* build.
+
+    Exists because a frozen build once shipped without PySide6.QtPdf: the
+    tests run from source, where it is installed, so only the packaged
+    executable can answer this question. Checks three things in order: the
+    modules import, the PDF engine loads a document, and the reader window
+    builds around it. Exit 0 only when all three hold.
+    """
+    import os
+    import tempfile
+    from pathlib import Path
+
+    try:
+        from PySide6.QtPdf import QPdfDocument
+        from PySide6.QtPdfWidgets import QPdfView  # noqa: F401
+        from PySide6.QtWidgets import QApplication
+    except Exception as exc:  # noqa: BLE001 - the whole point is to report it
+        print(f"study reader unavailable: {exc}")
+        return 1
+
+    # A headless check must not need a display, and Qt allows one application
+    # object per process, so make it the widget one up front.
+    if not os.environ.get("DISPLAY") and os.name != "nt":
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        app = QApplication.instance() or QApplication([])
+    except Exception as exc:  # noqa: BLE001
+        print(f"study reader unavailable: no Qt application ({exc})")
+        return 1
+
+    sample = Path(tempfile.mkdtemp(prefix="tm-reader-")) / "selftest.pdf"
+    try:
+        sample.write_bytes(_selftest_pdf())
+        document = QPdfDocument()
+        document.load(str(sample))
+        for _ in range(400):
+            app.processEvents()
+            if document.status() != QPdfDocument.Status.Loading:
+                break
+        if document.pageCount() < 1:
+            print(f"study reader loaded but could not read a PDF "
+                  f"(status {document.status()})")
+            return 1
+
+        from app.core.study.models import StudySession
+        from app.ui.qt.pdf_reader import StudyPdfWindow
+
+        class _NoStore:
+            def get_study_page(self, _path):
+                return None
+
+            def set_study_page(self, *_args, **_kwargs):
+                return None
+
+        session = StudySession(
+            date="2026-12-21", start_time="16:00", duration_seconds=600,
+            subject="selftest", name="selftest", pdf_path=str(sample),
+        )
+        window = StudyPdfWindow(session, str(sample), _NoStore())
+        window.show()
+        pages = 0
+        for _ in range(400):
+            app.processEvents()
+            pages = window.document.pageCount()
+            if pages >= 1:
+                break
+        window.close()
+        if pages < 1:
+            print("study reader window opened but read no pages")
+            return 1
+    except Exception as exc:  # noqa: BLE001 - report, never raise
+        print(f"study reader unavailable: {exc}")
+        return 1
+    finally:
+        try:
+            sample.unlink(missing_ok=True)
+            sample.parent.rmdir()
+        except OSError:
+            pass
+
+    from PySide6 import __version__ as pyside_version
+
+    print(f"study reader ok (PySide6 {pyside_version}, QtPdf + QtPdfWidgets, "
+          f"loaded a test PDF, opened the reader window)")
+    return 0
+
+
+def _selftest_pdf() -> bytes:
+    """A minimal one-page PDF, written here so the check needs no files."""
+    page = b"BT /F1 24 Tf 72 720 Td (reader selftest) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+        b"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length " + str(len(page)).encode() + b" >>\nstream\n" + page
+        + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    body = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, obj in enumerate(objects, start=1):
+        offsets.append(len(body))
+        body += f"{number} 0 obj\n".encode() + obj + b"\nendobj\n"
+    start_xref = len(body)
+    body += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        body += f"{offset:010d} 00000 n \n".encode()
+    body += (f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+             f"startxref\n{start_xref}\n%%EOF\n").encode()
+    return bytes(body)
+
+
 def cmd_detector_selftest() -> int:
     """End-to-end proof of the game-detector fail-safe chain (Phase 6)."""
     from app.cli.detector_selftest import run
@@ -433,6 +547,8 @@ def main(argv: list[str] | None = None) -> int:
                        help="invalidate the old token and print a new one")
     group.add_argument("--ipc-selftest", action="store_true",
                        help="end-to-end browser-link test over a real WebSocket")
+    group.add_argument("--reader-selftest", action="store_true",
+                       help="check that this build can open the study reader")
     group.add_argument("--detector-selftest", action="store_true",
                        help="end-to-end game-detector (LoL) fail-safe test")
     group.add_argument("--gui", action="store_true",
@@ -466,6 +582,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_regen_token()
         if args.ipc_selftest:
             return cmd_ipc_selftest()
+        if args.reader_selftest:
+            return cmd_reader_selftest()
         if args.detector_selftest:
             return cmd_detector_selftest()
         if args.gui:

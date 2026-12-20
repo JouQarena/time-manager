@@ -38,6 +38,11 @@ $exe = ".\dist\TimeManager\TimeManager.exe"
 & $exe --show-extension-path
 & $exe --init-db --db "$env:TEMP\tm-smoke.db"
 & $exe --status --db "$env:TEMP\tm-smoke.db"
+# The study reader needs PySide6.QtPdf, which is imported lazily, so a bundle
+# missing it looks healthy until someone opens a session. This fails the build
+# instead: it caught a 1.1.0 build that shipped without QtPdf.
+& $exe --reader-selftest
+if ($LASTEXITCODE -ne 0) { throw "The frozen build cannot open the study reader (see above)." }
 Remove-Item "$env:TEMP\tm-smoke.db*" -ErrorAction SilentlyContinue
 
 # 5. Portable zip ----------------------------------------------------------------

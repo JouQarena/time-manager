@@ -135,6 +135,18 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
     target = out / "reports.png"
     window.grab().save(str(target))
     written.append(target)
+
+    # The study sessions screen. It is rendered from the shipping widgets like
+    # everything else, which is also how the packaged build proves it can
+    # paint this page at all (a build once shipped without QtPdf and died on
+    # this screen).
+    window._select_nav("sessions")
+    app.processEvents()
+    window.refresh()
+    app.processEvents()
+    target = out / "sessions.png"
+    window.grab().save(str(target))
+    written.append(target)
     window._select_nav("dashboard")
     app.processEvents()
 
@@ -217,6 +229,13 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
         window.refresh()
         app.processEvents()
         target = out / "reports-ar.png"
+        window.grab().save(str(target))
+        written.append(target)
+        window._select_nav("sessions")
+        app.processEvents()
+        window.refresh()
+        app.processEvents()
+        target = out / "sessions-ar.png"
         window.grab().save(str(target))
         written.append(target)
         window._select_nav("dashboard")
