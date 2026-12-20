@@ -1,0 +1,249 @@
+"""Import a dated study plan (format ``instinct-study-plan/1``).
+
+The document is the one Q's exam plan is written in: a top-level object with
+``format`` and a ``sessions`` list, each entry one dated sitting. The importer
+reads every entry before it writes anything, so a plan with one unreadable
+entry imports nothing and names the entries it could not read. That is the same
+promise the weekly schedule importer makes: a typo names the row instead of
+half-applying a timetable.
+
+Entry shape (every key is required except ``enabled``)::
+
+    {"name": "منطق · صفحة 1 لصفحة 21 — الاثنين 21 ديسمبر",
+     "subject": "منطق",
+     "pdf_path": "المنطق.pdf",
+     "start_time": "18:29",
+     "duration_seconds": 3780,
+     "recurrence": "ONCE",
+     "one_time_date": "2026-12-21",
+     "allowed_apps": ["TimeManagerTray.exe"],
+     "allowed_domains": [],
+     "counted_apps": ["TimeManagerTray.exe"],
+     "counted_domains": [],
+     "enabled": true}
+
+Two limits are reported rather than guessed at:
+
+* a ``WEEKLY`` entry cannot become a dated session, so it is reported;
+* a non-empty ``allowed_domains``/``counted_domains`` has no column in the
+  sessions table yet, so it is reported instead of being dropped silently.
+
+Top-level metadata (``app``, ``record``, ``note_ar``, ``note_en``, ``pace``) is
+not imported and is not an error.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+from app.core.study.models import StudySession
+
+FORMAT = "instinct-study-plan/1"
+
+#: Keys an entry may carry. Anything else is reported, never dropped.
+ENTRY_KEYS = frozenset({
+    "name", "subject", "pdf_path", "start_time", "duration_seconds",
+    "recurrence", "one_time_date", "allowed_apps", "allowed_domains",
+    "counted_apps", "counted_domains", "enabled",
+})
+
+
+@dataclass(frozen=True)
+class PlanProblem:
+    """One entry (or the document) the importer refused to read."""
+
+    index: int  # 1-based position in the document, 0 for a document problem
+    name: str
+    reason: str
+
+    def describe(self) -> str:
+        if self.index <= 0:
+            return self.reason
+        label = f"{self.index}. {self.name}".strip()
+        return f"{label}: {self.reason}"
+
+
+@dataclass(frozen=True)
+class PlanImport:
+    """What the document contains, read in full before anything is written."""
+
+    sessions: tuple[StudySession, ...] = ()
+    problems: tuple[PlanProblem, ...] = ()
+    overlaps: tuple[str, ...] = ()  # readable, but two sittings share a minute
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+    @property
+    def count(self) -> int:
+        return len(self.sessions)
+
+
+@dataclass(frozen=True)
+class ImportResult:
+    """What an import actually did."""
+
+    total: int = 0
+    imported: int = 0
+    skipped_existing: int = 0
+    problems: tuple[PlanProblem, ...] = ()
+    overlaps: tuple[str, ...] = ()
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+# --------------------------------------------------------------------- public
+def parse_study_plan(text: str) -> PlanImport:
+    """Read a plan document into sessions, or report what could not be read."""
+    if text is None or not text.strip():
+        return PlanImport(problems=(PlanProblem(0, "", "The file is empty."),))
+    try:
+        document = json.loads(text.lstrip("\ufeff"))
+    except json.JSONDecodeError as exc:
+        return PlanImport(
+            problems=(PlanProblem(0, "", f"Invalid JSON at line {exc.lineno}: {exc.msg}."),)
+        )
+    if not isinstance(document, dict):
+        return PlanImport(
+            problems=(PlanProblem(0, "", "The file must contain one JSON object."),)
+        )
+
+    found_format = document.get("format")
+    if found_format != FORMAT:
+        return PlanImport(problems=(PlanProblem(
+            0, "",
+            f"This is not a study plan: format is {found_format!r}, expected {FORMAT!r}.",
+        ),))
+
+    raw_entries = document.get("sessions")
+    if not isinstance(raw_entries, list):
+        return PlanImport(problems=(PlanProblem(
+            0, "", 'The file has no "sessions" list.',
+        ),))
+    if not raw_entries:
+        return PlanImport(problems=(PlanProblem(0, "", "The plan has no sessions."),))
+
+    sessions: list[StudySession] = []
+    problems: list[PlanProblem] = []
+    seen: dict[tuple, int] = {}
+    for position, entry in enumerate(raw_entries, start=1):
+        session, problem = _read_entry(position, entry)
+        if problem is not None:
+            problems.append(problem)
+            continue
+        assert session is not None
+        identity = (session.date, session.start_time, session.subject, session.name)
+        if identity in seen:
+            problems.append(PlanProblem(
+                position, session.name,
+                f"the same sitting already appears at entry {seen[identity]}",
+            ))
+            continue
+        seen[identity] = position
+        sessions.append(session)
+
+    overlaps = _overlaps(sessions)
+    return PlanImport(
+        sessions=tuple(sessions), problems=tuple(problems), overlaps=overlaps,
+    )
+
+
+def import_study_plan(db, text: str) -> ImportResult:
+    """Import a plan into the database; writes nothing if any entry failed."""
+    plan = parse_study_plan(text)
+    if not plan.ok:
+        return ImportResult(
+            total=plan.count, problems=plan.problems, overlaps=plan.overlaps,
+        )
+
+    imported = 0
+    skipped = 0
+    from app.database.db import StudySessionDuplicate  # local: avoids a cycle
+
+    for session in plan.sessions:
+        try:
+            db.add_study_session(session)
+        except StudySessionDuplicate:
+            skipped += 1
+            continue
+        imported += 1
+    return ImportResult(
+        total=plan.count,
+        imported=imported,
+        skipped_existing=skipped,
+        overlaps=plan.overlaps,
+    )
+
+
+# -------------------------------------------------------------------- helpers
+def _read_entry(position: int, entry: object) -> tuple[StudySession | None, PlanProblem | None]:
+    """Turn one document entry into a StudySession, or say why it cannot."""
+    if not isinstance(entry, dict):
+        return None, PlanProblem(position, "", "the entry is not an object.")
+    name = str(entry.get("name") or "").strip()
+
+    unknown = sorted(set(entry) - ENTRY_KEYS)
+    if unknown:
+        return None, PlanProblem(
+            position, name, "unsupported field(s): " + ", ".join(unknown),
+        )
+
+    recurrence = str(entry.get("recurrence") or "").strip().upper()
+    if recurrence != "ONCE":
+        shown = recurrence or "missing"
+        return None, PlanProblem(
+            position, name,
+            f"recurrence is {shown}; this build stores dated sessions, so only ONCE can be imported",
+        )
+
+    for key in ("allowed_domains", "counted_domains"):
+        values = entry.get(key) or []
+        if values:
+            return None, PlanProblem(
+                position, name,
+                f"{key} lists websites, and a session here has no website allow-list yet",
+            )
+
+    missing = [key for key in ("subject", "pdf_path", "start_time",
+                               "duration_seconds", "one_time_date") if not entry.get(key)]
+    if missing:
+        return None, PlanProblem(
+            position, name, "missing " + ", ".join(missing),
+        )
+
+    try:
+        session = StudySession(
+            date=str(entry["one_time_date"]),
+            start_time=str(entry["start_time"]),
+            duration_seconds=entry["duration_seconds"],
+            subject=str(entry["subject"]),
+            name=name,
+            pdf_path=str(entry["pdf_path"]),
+            allowed_apps=tuple(entry.get("allowed_apps") or ()),
+            counted_apps=tuple(entry.get("counted_apps") or ()),
+            enabled=bool(entry.get("enabled", True)),
+        )
+    except (ValueError, TypeError) as exc:
+        return None, PlanProblem(position, name, str(exc))
+    return session, None
+
+
+def _overlaps(sessions: list[StudySession]) -> tuple[str, ...]:
+    """Report same-day sittings that share a minute; they stay importable."""
+    by_day: dict[str, list[StudySession]] = {}
+    for session in sessions:
+        by_day.setdefault(session.date, []).append(session)
+    notes: list[str] = []
+    for day in sorted(by_day):
+        ordered = sorted(by_day[day], key=lambda s: s.start_minute())
+        for earlier, later in zip(ordered, ordered[1:]):
+            if earlier.overlaps(later):
+                notes.append(
+                    f"{day}: {earlier.subject} at {earlier.start_time} runs into "
+                    f"{later.subject} at {later.start_time}"
+                )
+    return tuple(notes)
