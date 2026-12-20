@@ -22,7 +22,7 @@ from app.core.types import RuleState
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 _SCHEMA_SQL = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
 
 # v4 (weekly limits): SQLite cannot relax a table CHECK in place, so an
@@ -85,6 +85,29 @@ CREATE TABLE IF NOT EXISTS study_sessions (
 CREATE INDEX IF NOT EXISTS idx_study_sessions_date ON study_sessions(date, start_time);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_study_sessions_identity
     ON study_sessions(date, start_time, subject, name);
+"""
+
+# v6 (study progress): the same DDL schema.sql carries, for an older profile.
+_STUDY_PROGRESS_V6 = """
+CREATE TABLE IF NOT EXISTS study_file_paths (
+    subject       TEXT PRIMARY KEY,
+    resolved_path TEXT NOT NULL,
+    label         TEXT NOT NULL DEFAULT '',
+    updated_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS study_activity (
+    session_key     TEXT PRIMARY KEY,
+    active_seconds  INTEGER NOT NULL DEFAULT 0,
+    passive_seconds INTEGER NOT NULL DEFAULT 0,
+    away_seconds    INTEGER NOT NULL DEFAULT 0,
+    updated_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS study_progress (
+    pdf_path   TEXT PRIMARY KEY,
+    subject    TEXT NOT NULL,
+    last_page  INTEGER NOT NULL CHECK (last_page >= 1),
+    updated_at TEXT NOT NULL
+);
 """
 
 DEFAULT_SETTINGS: dict[str, object] = {
@@ -212,6 +235,8 @@ class Database:
             self._migrate_rules_weekly()
         if current < 5:
             self._migrate_study_sessions()
+        if current < 6:
+            self._migrate_study_progress()
         if current < SCHEMA_VERSION:
             self._conn.execute(
                 "INSERT OR REPLACE INTO schema_version(version, applied_at) VALUES(?, ?)",
@@ -260,6 +285,18 @@ class Database:
             return
         log.info("Migrating the database to schema v5 (study sessions).")
         self._conn.executescript(_STUDY_SESSIONS_V5)
+        self._conn.commit()
+
+    def _migrate_study_progress(self) -> None:
+        """v5 -> v6: remember the page he stopped at, per file."""
+        assert self._conn is not None
+        row = self._conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='study_progress'"
+        ).fetchone()
+        if row is not None:
+            return
+        log.info("Migrating the database to schema v6 (study progress).")
+        self._conn.executescript(_STUDY_PROGRESS_V6)
         self._conn.commit()
 
     def _seed_settings(self) -> None:
@@ -414,6 +451,81 @@ class Database:
 
     def study_sessions_on(self, day: str, *, enabled_only: bool = True) -> list[StudySession]:
         return self.list_study_sessions(first_day=day, last_day=day, enabled_only=enabled_only)
+
+    def get_study_file(self, subject: str) -> str | None:
+        """The file he pointed this subject at, or None if he never has."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT resolved_path FROM study_file_paths WHERE subject=?", (str(subject),)
+            ).fetchone()
+        return str(row["resolved_path"]) if row else None
+
+    def set_study_file(self, subject: str, path: str, label: str = "") -> None:
+        """Remember one subject's file. The plan's own name rides along as a label."""
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO study_file_paths(subject,resolved_path,label,updated_at)
+                   VALUES(?,?,?,?) ON CONFLICT(subject) DO UPDATE SET
+                   resolved_path=excluded.resolved_path, label=excluded.label,
+                   updated_at=excluded.updated_at""",
+                (str(subject), str(path), str(label), utcnow_iso()),
+            )
+            self.conn.commit()
+
+    def get_study_activity(self, session_key: str) -> dict[str, int]:
+        """Seconds per classification for one sitting (zeros when new)."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT active_seconds,passive_seconds,away_seconds FROM study_activity "
+                "WHERE session_key=?", (str(session_key),)
+            ).fetchone()
+        if not row:
+            return {"active_seconds": 0, "passive_seconds": 0, "away_seconds": 0}
+        return {
+            "active_seconds": int(row["active_seconds"]),
+            "passive_seconds": int(row["passive_seconds"]),
+            "away_seconds": int(row["away_seconds"]),
+        }
+
+    def set_study_activity(self, session_key: str, totals: dict[str, int]) -> None:
+        """Replace one sitting's totals (the machine holds the running sum)."""
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO study_activity(session_key,active_seconds,passive_seconds,
+                   away_seconds,updated_at) VALUES(?,?,?,?,?)
+                   ON CONFLICT(session_key) DO UPDATE SET
+                   active_seconds=excluded.active_seconds,
+                   passive_seconds=excluded.passive_seconds,
+                   away_seconds=excluded.away_seconds,
+                   updated_at=excluded.updated_at""",
+                (str(session_key), int(totals.get("active_seconds", 0)),
+                 int(totals.get("passive_seconds", 0)),
+                 int(totals.get("away_seconds", 0)), utcnow_iso()),
+            )
+            self.conn.commit()
+
+    def get_study_page(self, pdf_path: str) -> int | None:
+        """The page he last reached in this file, or None if he never opened it."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT last_page FROM study_progress WHERE pdf_path=?", (str(pdf_path),)
+            ).fetchone()
+        return int(row["last_page"]) if row else None
+
+    def set_study_page(self, pdf_path: str, subject: str, page: int) -> None:
+        """Remember one page. A reader reports often; this is an upsert."""
+        page = int(page)
+        if page < 1:
+            raise DatabaseError("A page number starts at 1.")
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO study_progress(pdf_path,subject,last_page,updated_at)
+                   VALUES(?,?,?,?) ON CONFLICT(pdf_path) DO UPDATE SET
+                   subject=excluded.subject, last_page=excluded.last_page,
+                   updated_at=excluded.updated_at""",
+                (str(pdf_path), str(subject), page, utcnow_iso()),
+            )
+            self.conn.commit()
 
     def count_study_sessions(self) -> int:
         with self._lock:

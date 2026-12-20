@@ -49,6 +49,7 @@ from app.core.study.importer import ImportResult, import_study_plan
 from app.core.study.models import StudySession
 from app.core.study.policy import AllowlistPolicy
 from app.core.study.runner import ActiveSession, StudySessionMachine
+from app.core.study.sounds import SETTING_KEY as STUDY_SOUND_KEY, SoundLibrary
 from app.core.security import BypassWatch, LifecycleAudit, UsageFloor, floor_path_for
 from app.core.timeutils import local_day_str
 from app.core.tracking.tracker import Tracker
@@ -586,6 +587,11 @@ class AgentService:
         return build_monitor_source()
 
     # ------------------------------------------------------------ user actions
+    def set_study_probe(self, probe) -> None:
+        """The Qt reader's focus signals, once the GUI owns them."""
+        if self.study is not None:
+            self.study.set_probe(probe)
+
     def set_notifier(self, notifier: Notifier) -> None:
         """Swap the notifier (the GUI hands over the tray one at startup)."""
         self._notifier = notifier
@@ -765,6 +771,27 @@ class AgentService:
             return self.db.add_study_session(session)
         self.db.update_study_session(session)
         return session.id
+
+    # ------------------------------------------------ study sound (optional)
+    def study_sound_path(self) -> str:
+        """The stored study sound, or "" for silence (the default)."""
+        if self.db is None:
+            return ""
+        return str(self.db.get_setting(STUDY_SOUND_KEY, "") or "")
+
+    def import_study_sound(self, source: str) -> str:
+        """Copy a sound he picked into the private library and remember it."""
+        if self.db is None:
+            raise RuntimeError("The agent is not running.")
+        library = SoundLibrary(Path(profile_dir()) / "sound-library")
+        stored, _sha = library.import_sound(source)
+        self.db.set_setting(STUDY_SOUND_KEY, str(stored))
+        return str(stored)
+
+    def clear_study_sound(self) -> None:
+        """Back to silence. The stored file is left on disk, not deleted."""
+        if self.db is not None:
+            self.db.set_setting(STUDY_SOUND_KEY, "")
 
     def delete_study_session(self, session_id: int) -> bool:
         if self.db is None:

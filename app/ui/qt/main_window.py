@@ -42,7 +42,10 @@ from app.ui.qt.language import (apply_language_for, language_choices,
 from app.ui.qt.widgets import (Chip, EmptyState, Panel, RuleCard, SecurityBanner,
                                StatTileCard, label)
 from app.ui.qt.reports import ReportsPage
+from app.ui.qt.pdf_reader import StudyPdfWindow
 from app.ui.qt.sessions import SessionsPage
+from app.core.study.activity import StudyActivityProbe
+from app.core.study.progress import resolve_session_file
 from app.ui.qt.rule_editor import RuleDialog
 from app.ui.qt.settings_dialog import SettingsDialog
 from app.ui.qt.extension_help import ExtensionHelpDialog
@@ -334,6 +337,14 @@ class MainWindow(QMainWindow):
         self.sessions.delete_requested.connect(self._delete_study_session)
         self.pages.addWidget(self.sessions)
 
+        # The study reader: opened by the monitor's session state, never by a
+        # click, and it publishes focus signals the machine reads.
+        self._study_window: StudyPdfWindow | None = None
+        self._study_probe = StudyActivityProbe()
+        self._study_player = None
+        self._study_audio = None
+        self.service.set_study_probe(self._study_probe)
+
         # ------------------------------------------------------------ statusbar
         self.setStatusBar(QStatusBar())
         self.status_label = QLabel("")
@@ -442,6 +453,91 @@ class MainWindow(QMainWindow):
     def refresh_sessions(self) -> None:
         """Rebuild the study sessions screen from the stored plan."""
         self.sessions.refresh(self.service.snapshot(), self.service.clock.local_now())
+
+    # ------------------------------------------------- study reader + sound
+    def _sync_study(self, snapshot) -> None:
+        """Open the reader for a running session, close it when it ends."""
+        active = getattr(snapshot, "study_active", None)
+        if not isinstance(active, dict):
+            if self._study_window is not None:
+                self._study_window.close()
+                self._study_window = None
+            self._stop_study_sound()
+            return
+        if self._study_window is None:
+            self._open_study_reader(active)
+        if self._study_window is not None:
+            self._study_window.set_remaining(int(active.get("remaining_seconds") or 0))
+        self._start_study_sound()
+
+    def _open_study_reader(self, active: dict) -> None:
+        from app.core.study.models import StudySession
+
+        session = StudySession(
+            id=active.get("id"),
+            date=str(active.get("date") or ""),
+            start_time=str(active.get("start_time") or "00:00"),
+            duration_seconds=int(active.get("duration_seconds") or 60),
+            subject=str(active.get("subject") or ""),
+            name=str(active.get("name") or ""),
+            pdf_path=str(active.get("pdf_path") or ""),
+            allowed_apps=tuple(active.get("allowed_apps") or ()),
+            counted_apps=tuple(active.get("counted_apps") or ()),
+            enabled=bool(active.get("enabled", True)),
+        )
+        path = resolve_session_file(session, self.service.db)
+        if path is None:
+            # Ask once, at the moment the file is needed, then remember the
+            # answer for the subject so no later sitting asks again.
+            path, _ = QFileDialog.getOpenFileName(
+                self, tr("study.title"),
+                str(Path.home()), "PDF (*.pdf)",
+            )
+            if not path:
+                return
+            try:
+                self.service.db.set_study_file(session.subject, path, session.pdf_path)
+            except Exception:  # noqa: BLE001 - a failed remember must not block reading
+                log.debug("Could not remember the study file.", exc_info=True)
+        self._study_window = StudyPdfWindow(
+            session, path, self.service.db, probe=self._study_probe, parent=None,
+        )
+        self._study_window.closed.connect(self._study_window_closed)
+        self._study_window.show()
+        self._study_window.raise_()
+        self._study_window.activateWindow()
+
+    def _study_window_closed(self) -> None:
+        self._study_window = None
+
+    def _start_study_sound(self) -> None:
+        """Play the sound he supplied, looping, for as long as the session runs."""
+        path = self.service.study_sound_path()
+        if not path or self._study_player is not None:
+            return
+        try:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+
+            self._study_audio = QAudioOutput()
+            self._study_audio.setVolume(0.6)
+            player = QMediaPlayer()
+            player.setAudioOutput(self._study_audio)
+            player.setSource(QUrl.fromLocalFile(path))
+            player.setLoops(QMediaPlayer.Loops.Infinite)
+            player.play()
+            self._study_player = player
+        except Exception:  # noqa: BLE001 - no audio device must not stop a session
+            log.warning("Could not play the study sound.", exc_info=True)
+            self._study_player = None
+
+    def _stop_study_sound(self) -> None:
+        if self._study_player is not None:
+            try:
+                self._study_player.stop()
+            except Exception:  # noqa: BLE001
+                log.debug("Could not stop the study sound.", exc_info=True)
+            self._study_player = None
 
     # -------------------------------------------------------- study sessions
     def _import_study_plan(self) -> None:
@@ -693,6 +789,7 @@ class MainWindow(QMainWindow):
             self.reports.refresh(snapshot, self.service.clock.local_now())
         elif self.pages.currentWidget() is self.sessions:
             self.sessions.refresh(snapshot, self.service.clock.local_now())
+        self._sync_study(snapshot)
         if self.tray is not None:
             self.tray.update_status(snapshot)
 

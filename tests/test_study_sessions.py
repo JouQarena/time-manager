@@ -11,7 +11,7 @@ from app.core.study.importer import (
     parse_study_plan,
 )
 from app.core.study.models import StudySession
-from app.database.db import Database, DatabaseError, StudySessionDuplicate
+from app.database.db import SCHEMA_VERSION, Database, DatabaseError, StudySessionDuplicate
 
 
 @pytest.fixture()
@@ -144,7 +144,7 @@ def test_migration_adds_the_table_and_keeps_existing_rows(tmp_path):
     try:
         assert fresh.conn.execute(
             "SELECT MAX(version) AS v FROM schema_version"
-        ).fetchone()["v"] == 5
+        ).fetchone()["v"] == SCHEMA_VERSION
         assert fresh.get_rule(rule_id).name == "Discord"
         assert fresh.count_study_sessions() == 0
         fresh.add_study_session(session())

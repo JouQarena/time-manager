@@ -146,3 +146,36 @@ CREATE TABLE IF NOT EXISTS study_sessions (
 CREATE INDEX IF NOT EXISTS idx_study_sessions_date ON study_sessions(date, start_time);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_study_sessions_identity
     ON study_sessions(date, start_time, subject, name);
+
+-- v6 (study progress): where he stopped in each subject's file.
+-- Keyed by the file, because that is what a reader can open; the subject is
+-- carried along so the sessions screen can say which subject a page belongs
+-- to without joining anything. One row per file, updated as he reads.
+-- v6 also remembers where a subject's file actually lives. A plan carries a
+-- name ("المنطق.pdf"), not a path, so the first time a subject is needed the
+-- app asks once and stores the answer here. The imported session row is never
+-- rewritten: its pdf_path stays exactly as the plan wrote it.
+CREATE TABLE IF NOT EXISTS study_file_paths (
+    subject       TEXT PRIMARY KEY,
+    resolved_path TEXT NOT NULL,
+    label         TEXT NOT NULL DEFAULT '',
+    updated_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS study_progress (
+    pdf_path   TEXT PRIMARY KEY,
+    subject    TEXT NOT NULL,
+    last_page  INTEGER NOT NULL CHECK (last_page >= 1),
+    updated_at TEXT NOT NULL
+);
+
+-- v6 (study activity): seconds per classification for one sitting. Focus is
+-- estimated from the reader's own signals, so the screen can say "active" or
+-- "away" without claiming to measure attention.
+CREATE TABLE IF NOT EXISTS study_activity (
+    session_key     TEXT PRIMARY KEY,
+    active_seconds  INTEGER NOT NULL DEFAULT 0,
+    passive_seconds INTEGER NOT NULL DEFAULT 0,
+    away_seconds    INTEGER NOT NULL DEFAULT 0,
+    updated_at      TEXT NOT NULL
+);

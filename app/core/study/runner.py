@@ -31,6 +31,13 @@ from enum import Enum
 from app.core.clock import Clock
 from app.core.enforcement.closer import ProcessCloser
 from app.core.monitoring.processes import ProcessInfo, SystemSnapshot
+from app.core.study.activity import (
+    ActivityTotals,
+    StudyActivity,
+    StudyActivityProbe,
+    StudyUiState,
+    classify,
+)
 from app.core.study.models import StudySession
 from app.core.study.policy import AllowlistPolicy
 from app.core.timeutils import local_day_str
@@ -73,6 +80,8 @@ class StudyTick:
     to_close: tuple[ProcessInfo, ...] = ()
     protected: tuple[tuple[ProcessInfo, str], ...] = ()
     closed: tuple[int, ...] = ()
+    activity: StudyActivity | None = None
+    totals: ActivityTotals | None = None
 
     @property
     def running(self) -> bool:
@@ -149,15 +158,29 @@ class StudySessionMachine:
         policy: AllowlistPolicy | None = None,
         closer: ProcessCloser | None = None,
         notifier=None,
+        probe: StudyActivityProbe | None = None,
+        presence_seconds: int = 300,
+        activity_flush_seconds: int = 15,
     ) -> None:
         self._db = db
         self._clock = clock
         self._policy = policy or AllowlistPolicy()
         self._closer = closer
         self._notifier = notifier
+        self._probe = probe or StudyActivityProbe()
+        self._presence = max(30, int(presence_seconds))
+        self._flush_every = max(1, int(activity_flush_seconds))
         self._phase: SessionPhase | None = None  # None = nothing observed yet
         self._key: str | None = None
+        self._totals = ActivityTotals()
+        self._last_tick_mono: float | None = None
+        self._last_flush_mono: float | None = None
+        self._activity: StudyActivity | None = None
         self.last_error = ""
+
+    def set_probe(self, probe: StudyActivityProbe) -> None:
+        """Hand in the reader's probe once the Qt layer owns one."""
+        self._probe = probe
 
     # ------------------------------------------------------------------ reads
     def sessions(self) -> list[StudySession]:
@@ -181,6 +204,7 @@ class StudySessionMachine:
         if active is None:
             if previous_phase == SessionPhase.ACTIVE:
                 ended_now = True
+                self._flush_activity(force=True)
                 self._audit("STUDY_SESSION_ENDED", "info",
                             f"{previous_key or 'session'} released")
                 if self._closer is not None:
@@ -188,8 +212,15 @@ class StudySessionMachine:
                         self._closer.cancel(pid)
             self._phase = SessionPhase.IDLE
             self._key = None
+            self._last_tick_mono = self._clock.mono()
             return StudyTick(phase=SessionPhase.IDLE, ended_now=ended_now)
 
+        if previous_key != active.key:
+            # A new sitting starts its own accounting; the previous one's
+            # totals were flushed when it ended.
+            self._totals = ActivityTotals()
+            self._last_tick_mono = None
+            self._last_flush_mono = None
         if previous_phase == SessionPhase.ACTIVE and previous_key != active.key:
             # One sitting gave way to another without a gap: release the first
             # before arming the second, so its reminder still belongs to it.
@@ -227,6 +258,9 @@ class StudySessionMachine:
                     f"{result.rule_name} pid={result.pid} {result.method}",
                 )
 
+        activity = self._classify(active, snapshot)
+        self._account(active, activity)
+
         return StudyTick(
             phase=SessionPhase.ACTIVE,
             active=active,
@@ -235,9 +269,49 @@ class StudySessionMachine:
             to_close=decision.to_close,
             protected=decision.protected,
             closed=tuple(closed),
+            activity=activity,
+            totals=self._totals,
         )
 
     # --------------------------------------------------------------- helpers
+    def _classify(self, active: ActiveSession, snapshot: SystemSnapshot) -> StudyActivity:
+        return classify(
+            state=self._probe.snapshot(),
+            expected_pdf=active.session.pdf_path,
+            foreground_exe=snapshot.foreground_exe(),
+            counted_apps=active.session.counted_apps,
+            now_mono=self._clock.mono(),
+            idle_seconds=snapshot.idle_seconds,
+            presence_seconds=self._presence,
+        )
+
+    def _account(self, active: ActiveSession, activity: StudyActivity) -> None:
+        """Add the elapsed tick to the sitting's totals, flushing now and then."""
+        now = self._clock.mono()
+        if self._last_tick_mono is not None:
+            delta = int(max(0.0, now - self._last_tick_mono))
+            if delta:
+                self._totals = self._totals.add(activity, delta)
+        self._last_tick_mono = now
+        self._activity = activity
+        if self._last_flush_mono is None:
+            self._last_flush_mono = now
+        if now - self._last_flush_mono >= self._flush_every:
+            self._flush_activity()
+
+    def _flush_activity(self, *, force: bool = False) -> None:
+        if self._key is None:
+            return
+        try:
+            self._db.set_study_activity(self._key, {
+                "active_seconds": self._totals.active_seconds,
+                "passive_seconds": self._totals.passive_seconds,
+                "away_seconds": self._totals.away_seconds,
+            })
+            self._last_flush_mono = self._clock.mono()
+        except Exception:  # noqa: BLE001 - accounting must not stop enforcement
+            log.warning("Could not store the study activity totals.", exc_info=True)
+
     def _remind(self, active: ActiveSession) -> None:
         if self._notifier is None:
             return
