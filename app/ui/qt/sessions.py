@@ -46,8 +46,11 @@ class SessionRowWidget(QFrame):
         text.setSpacing(2)
         self.name_label = label("", "CardTitle", wrap=True)
         self.detail_label = label("", "CardSub", wrap=True)
+        self.focus_label = label("", "CardSub", wrap=True)
+        self.focus_label.setToolTip(tr("study.focus_note"))
         text.addWidget(self.name_label)
         text.addWidget(self.detail_label)
+        text.addWidget(self.focus_label)
         row.addLayout(text, 1)
 
         self.state_chip = Chip("", "ok")
@@ -69,6 +72,9 @@ class SessionRowWidget(QFrame):
         self.detail_label.setText(
             f"{row.name} · {row.duration_label} · {tr('study.allowed')}: {row.allowed_label}"
         )
+        self.focus_label.setText(row.focus_label)
+        self.focus_label.setVisible(bool(row.focus_label))
+        self.focus_label.setToolTip(tr("study.focus_note"))
         self.state_chip.setVisible(row.active)
         if row.active:
             self.state_chip.setText(tr("study.now"))

@@ -719,6 +719,9 @@ class SessionRow:
     duration_label: str
     allowed_label: str
     active: bool = False
+    #: Where the time went, worded as an estimate. Empty when nothing is
+    #: recorded yet: an unrecorded sitting is not a zero.
+    focus_label: str = ""
 
 
 @dataclass(frozen=True)
@@ -756,6 +759,7 @@ def sessions_view(snapshot, now: datetime | None = None) -> SessionsView:
     now = now or datetime.now().astimezone()
     today_key = now.date().isoformat()
     raw = getattr(snapshot, "study_sessions", None) or []
+    totals_by_key = getattr(snapshot, "study_activity", None) or {}
     active = getattr(snapshot, "study_active", None)
     active_id = active.get("id") if isinstance(active, dict) else None
 
@@ -778,6 +782,7 @@ def sessions_view(snapshot, now: datetime | None = None) -> SessionsView:
             duration_label=format_duration(duration),
             allowed_label=", ".join(item.get("allowed_apps") or []) or tr("study.allowed_none"),
             active=bool(active_id is not None and item.get("id") == active_id),
+            focus_label=focus_label(totals_by_key.get(session_key(item))),
         )
         if day < today_key:
             past.append(row)
@@ -815,6 +820,29 @@ def sessions_view(snapshot, now: datetime | None = None) -> SessionsView:
                      time=str(upcoming_next.get("start_time") or ""))
             ))
     return view
+
+
+def session_key(item: dict) -> str:
+    """The key a sitting's focus totals are stored under."""
+    return "|".join(str(item.get(field) or "") for field in
+                    ("date", "start_time", "subject", "name"))
+
+
+def focus_label(totals: dict | None) -> str:
+    """`Estimate: 40m active, 5m reading, 2m away`, or "" when nothing recorded."""
+    if not isinstance(totals, dict):
+        return ""
+    active = int(totals.get("active_seconds") or 0)
+    passive = int(totals.get("passive_seconds") or 0)
+    away = int(totals.get("away_seconds") or 0)
+    if active + passive + away <= 0:
+        return ""
+    return tr(
+        "study.focus_estimate",
+        active=format_duration(active),
+        passive=format_duration(passive),
+        away=format_duration(away),
+    )
 
 
 def _minutes(hhmm: str) -> int:

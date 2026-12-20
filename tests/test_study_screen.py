@@ -133,3 +133,48 @@ def test_main_window_nav_opens_the_sessions_screen(qapp):
         assert window.nav_sessions.isChecked() is False
     finally:
         service.stop(backup=False)
+
+
+def test_focus_totals_read_as_an_estimate_on_the_row():
+    key = "2026-12-21|16:00|منطق|منطق · صفحة 1 لصفحة 21"
+    snapshot = Snapshot(
+        study_sessions=[item(id=1)],
+        study_count=1,
+        study_activity={key: {"active_seconds": 2400, "passive_seconds": 300,
+                              "away_seconds": 120}},
+    )
+    view = viewmodel.sessions_view(snapshot, datetime(2026, 12, 21, 16, 40).astimezone())
+    assert "Estimate" in view.today[0].focus_label
+    assert "40m" in view.today[0].focus_label
+
+
+def test_no_recorded_totals_show_nothing_rather_than_zero():
+    snapshot = Snapshot(study_sessions=[item(id=1)], study_count=1)
+    view = viewmodel.sessions_view(snapshot, datetime(2026, 12, 21, 16, 40).astimezone())
+    assert view.today[0].focus_label == ""
+
+
+def test_settings_offers_the_study_sound_and_can_go_back_to_silence(qapp, tmp_path):
+    pytest.importorskip("PySide6", reason="PySide6 is optional (GUI extra)")
+    from app.ui.qt.demo import demo_service
+    from app.ui.qt.settings_dialog import SettingsDialog
+
+    service = demo_service()
+    service.start()
+    try:
+        dialog = SettingsDialog(service)
+        assert dialog.sound_choose.text()
+        assert dialog.sound_path.isReadOnly() is True
+        assert service.study_sound_path() == ""
+
+        source = tmp_path / "rain.mp3"
+        source.write_bytes(b"ID3" + b"0" * 100)
+        stored = service.import_study_sound(str(source))
+        assert stored.endswith(".mp3")
+        assert service.study_sound_path() == stored
+
+        dialog._clear_sound()
+        assert service.study_sound_path() == ""
+        assert dialog.sound_path.text() == ""
+    finally:
+        service.stop(backup=False)

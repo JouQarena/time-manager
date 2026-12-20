@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QCheckBox,
+    QFileDialog,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -205,6 +206,29 @@ class SettingsDialog(QDialog):
         general_form.addRow(self._data_label, backup_holder)
         self._form_column.addWidget(self.general_box)
 
+        # ---------------------------------------------------------- study sound
+        self.sound_box = QGroupBox()
+        sound_form = QFormLayout(self.sound_box)
+        sound_row = QHBoxLayout()
+        self.sound_choose = QPushButton()
+        self.sound_choose.setObjectName("Ghost")
+        self.sound_choose.clicked.connect(self._choose_sound)
+        sound_row.addWidget(self.sound_choose)
+        self.sound_path = QLineEdit(service.study_sound_path())
+        self.sound_path.setReadOnly(True)
+        sound_row.addWidget(self.sound_path, 1)
+        self.sound_clear = QPushButton()
+        self.sound_clear.setObjectName("Ghost")
+        self.sound_clear.clicked.connect(self._clear_sound)
+        sound_row.addWidget(self.sound_clear)
+        sound_holder = QWidget()
+        sound_holder.setLayout(sound_row)
+        self._sound_label = QLabel()
+        sound_form.addRow(self._sound_label, sound_holder)
+        self.sound_hint = _hint("")
+        sound_form.addRow("", self.sound_hint)
+        self._form_column.addWidget(self.sound_box)
+
         # ------------------------------------------------- strict protection
         self.protect_box = QGroupBox()
         protect_form = QFormLayout(self.protect_box)
@@ -229,6 +253,7 @@ class SettingsDialog(QDialog):
             self.token,
             self.language_combo, self.theme_combo, self.interval, self.grace,
             self.idle, self.close_timeout, self.port, open_profile,
+            self.sound_path,
         )
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Close)
@@ -313,6 +338,14 @@ class SettingsDialog(QDialog):
         self.backup_button.setText(tr("set.backup_now"))
         self._data_label.setText(tr("set.data"))
 
+        self.sound_box.setTitle(tr("set.group_study_sound"))
+        self._sound_label.setText(tr("set.study_sound"))
+        self.sound_choose.setText(tr("set.study_sound_choose"))
+        self.sound_clear.setText(tr("set.study_sound_clear"))
+        self.sound_hint.setText(tr("set.study_sound_hint"))
+        if not self.sound_path.text():
+            self.sound_path.setPlaceholderText(tr("set.study_sound_none"))
+
         self.protect_box.setTitle(tr("set.group_strict"))
         self.watchdog.setText(tr("set.watchdog"))
         hint = tr("set.protect_hint")
@@ -352,6 +385,28 @@ class SettingsDialog(QDialog):
         token = self.service.regenerate_token()
         self.token.setText(token)
         _say(self.message, tr("set.new_token"), "warn")
+
+    def _choose_sound(self) -> None:
+        """Pick the study sound once; it is copied into the private library."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("set.study_sound_choose"), "",
+            "Audio (*.mp3 *.wav *.ogg *.oga *.flac *.m4a *.aac *.opus)",
+        )
+        if not path:
+            return
+        try:
+            stored = self.service.import_study_sound(path)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, tr("set.group_study_sound"), str(exc))
+            return
+        self.sound_path.setText(stored)
+        self.sound_path.setPlaceholderText("")
+
+    def _clear_sound(self) -> None:
+        """Back to silence. The stored file stays on disk, it is just unused."""
+        self.service.clear_study_sound()
+        self.sound_path.setText("")
+        self.sound_path.setPlaceholderText(tr("set.study_sound_none"))
 
     def _backup(self) -> None:
         try:

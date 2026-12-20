@@ -144,6 +144,9 @@ class Snapshot:
     study_active: dict | None = None
     study_next: dict | None = None
     study_count: int = 0
+    #: Per-sitting focus totals, keyed "date|start|subject|name". Absent means
+    #: the sitting has no recorded estimate yet, which is not the same as zero.
+    study_activity: dict[str, dict] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         """JSON-safe projection for `--status-json` and the GUI."""
@@ -213,6 +216,7 @@ class Snapshot:
                 "sessions": list(self.study_sessions),
                 "active": dict(self.study_active) if self.study_active else None,
                 "next": dict(self.study_next) if self.study_next else None,
+                "activity": {key: dict(value) for key, value in self.study_activity.items()},
             },
             "storage": {"db_path": self.db_path, "profile_dir": self.profile_dir},
             "security": dict(self.security),
@@ -935,6 +939,7 @@ class AgentService:
                 now_local = self.clock.local_now().astimezone()
                 snap.study_active = _session_payload(active_session(enabled, now_local))
                 snap.study_next = _session_payload(next_session(enabled, now_local))
+                snap.study_activity = self.db.list_study_activity()
             except Exception:  # noqa: BLE001 - a broken plan must not hide status
                 log.debug("Could not read the study sessions.", exc_info=True)
 

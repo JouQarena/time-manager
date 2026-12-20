@@ -487,6 +487,22 @@ class Database:
             "away_seconds": int(row["away_seconds"]),
         }
 
+    def list_study_activity(self) -> dict[str, dict[str, int]]:
+        """Every stored sitting's totals, keyed the way sessions are keyed."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT session_key,active_seconds,passive_seconds,away_seconds "
+                "FROM study_activity"
+            ).fetchall()
+        return {
+            str(row["session_key"]): {
+                "active_seconds": int(row["active_seconds"]),
+                "passive_seconds": int(row["passive_seconds"]),
+                "away_seconds": int(row["away_seconds"]),
+            }
+            for row in rows
+        }
+
     def set_study_activity(self, session_key: str, totals: dict[str, int]) -> None:
         """Replace one sitting's totals (the machine holds the running sum)."""
         with self._lock:
