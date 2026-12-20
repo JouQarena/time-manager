@@ -1,3 +1,3 @@
 """Time Manager desktop agent."""
 
-__version__ = "1.1.0"  # study sessions: dated sittings, the reader, the study sound
+__version__ = "1.1.1"  # study reader: the packaged build ships QtPdf, and degrades without it
