@@ -324,6 +324,15 @@ QFrame#Panel {{
     border-radius: {card}px;
 }}
 QFrame#Separator {{ background: {t.line}; max-height: {border}px; border: 0; }}
+/* One study sitting in the sessions list: a hairline between rows, no card
+   per row, so a plan of ninety sittings still reads as one list. */
+QFrame#SessionRow {{ background: transparent; border: 0; border-bottom: {border}px solid {t.line}; }}
+QFrame#SessionRow QLabel {{ background: transparent; }}
+/* The line that says a session is running (or which one is next). */
+QFrame#StudyBanner {{
+    background: {t.surface_alt}; border: {border}px solid {t.line};
+    border-radius: {card}px;
+}}
 
 QProgressBar {{
     background: {t.track}; border: 0; border-radius: {max(1, control // 4)}px;

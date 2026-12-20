@@ -6,6 +6,7 @@ import logging
 import os
 import threading
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
@@ -41,6 +42,7 @@ from app.ui.qt.language import (apply_language_for, language_choices,
 from app.ui.qt.widgets import (Chip, EmptyState, Panel, RuleCard, SecurityBanner,
                                StatTileCard, label)
 from app.ui.qt.reports import ReportsPage
+from app.ui.qt.sessions import SessionsPage
 from app.ui.qt.rule_editor import RuleDialog
 from app.ui.qt.settings_dialog import SettingsDialog
 from app.ui.qt.extension_help import ExtensionHelpDialog
@@ -113,17 +115,19 @@ class MainWindow(QMainWindow):
         side.addSpacing(10)
 
         self.nav_dashboard = QPushButton(tr("nav.dashboard"))
+        self.nav_sessions = QPushButton(tr("nav.sessions"))
         self.nav_reports = QPushButton(tr("nav.reports"))
         self.nav_rules = QPushButton(tr("nav.rules"))
         self.nav_settings = QPushButton(tr("nav.settings"))
-        for button in (self.nav_dashboard, self.nav_reports, self.nav_rules,
-                       self.nav_settings):
+        for button in (self.nav_dashboard, self.nav_sessions, self.nav_reports,
+                       self.nav_rules, self.nav_settings):
             button.setObjectName("Nav")
             button.setCheckable(True)
             button.setCursor(Qt.PointingHandCursor)
             side.addWidget(button)
         self.nav_dashboard.setChecked(True)
         self.nav_dashboard.clicked.connect(lambda: self._select_nav("dashboard"))
+        self.nav_sessions.clicked.connect(lambda: self._select_nav("sessions"))
         self.nav_reports.clicked.connect(lambda: self._select_nav("reports"))
         self.nav_rules.clicked.connect(lambda: self._select_nav("rules"))
         self.nav_settings.clicked.connect(self._open_settings)
@@ -325,6 +329,11 @@ class MainWindow(QMainWindow):
         self.reports.empty_action.clicked.connect(self._new_rule)
         self.pages.addWidget(self.reports)
 
+        self.sessions = SessionsPage()
+        self.sessions.import_requested.connect(self._import_study_plan)
+        self.sessions.delete_requested.connect(self._delete_study_session)
+        self.pages.addWidget(self.sessions)
+
         # ------------------------------------------------------------ statusbar
         self.setStatusBar(QStatusBar())
         self.status_label = QLabel("")
@@ -411,11 +420,16 @@ class MainWindow(QMainWindow):
         scrolls to the rule list, reports opens its own screen. No item is a
         dead end and no link points at a screen that does not exist."""
         self.nav_dashboard.setChecked(page == "dashboard")
+        self.nav_sessions.setChecked(page == "sessions")
         self.nav_reports.setChecked(page == "reports")
         self.nav_rules.setChecked(page == "rules")
-        self.pages.setCurrentIndex(1 if page == "reports" else 0)
+        self.pages.setCurrentIndex(
+            {"reports": 1, "sessions": 2}.get(page, 0)
+        )
         if page == "dashboard":
             self.scroll.verticalScrollBar().setValue(0)
+        elif page == "sessions":
+            self.refresh_sessions()
         elif page == "reports":
             self.refresh_reports()
         else:
@@ -424,6 +438,52 @@ class MainWindow(QMainWindow):
     def refresh_reports(self) -> None:
         """Rebuild the reports screen from stored history."""
         self.reports.refresh(self.service.snapshot(), self.service.clock.local_now())
+
+    def refresh_sessions(self) -> None:
+        """Rebuild the study sessions screen from the stored plan."""
+        self.sessions.refresh(self.service.snapshot(), self.service.clock.local_now())
+
+    # -------------------------------------------------------- study sessions
+    def _import_study_plan(self) -> None:
+        """Read a plan file and report exactly what was and was not imported."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("study.import"), "", "JSON (*.json);;All files (*)"
+        )
+        if not path:
+            return
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.warning(self, tr("study.title"), str(exc))
+            return
+        result = self.service.import_study_plan(text)
+        if not result.ok:
+            detail = "\n".join(problem.describe() for problem in result.problems[:8])
+            QMessageBox.warning(
+                self, tr("study.title"),
+                tr("study.import_failed", count=len(result.problems)) + "\n\n" + detail,
+            )
+        elif result.skipped_existing:
+            QMessageBox.information(
+                self, tr("study.title"),
+                tr("study.import_skipped", count=result.imported,
+                   skipped=result.skipped_existing),
+            )
+        else:
+            QMessageBox.information(
+                self, tr("study.title"), tr("study.import_ok", count=result.imported),
+            )
+        self.refresh_sessions()
+
+    def _delete_study_session(self, session_id: int) -> None:
+        answer = QMessageBox.question(
+            self, tr("study.title"), tr("study.delete") + "?",
+        )
+        if answer != QMessageBox.Yes:
+            return
+        if self.service.delete_study_session(int(session_id)):
+            self.statusBar().showMessage(tr("study.deleted"), 4000)
+        self.refresh_sessions()
 
     def rules_title_widget(self):
         """The section header the Rules nav item scrolls to."""
@@ -549,6 +609,7 @@ class MainWindow(QMainWindow):
         self.rules_title.setText(tr("mw.rules_title"))
         self.brand.setText(tr("mw.title"))
         self.nav_dashboard.setText(tr("nav.dashboard"))
+        self.nav_sessions.setText(tr("nav.sessions"))
         self.nav_reports.setText(tr("nav.reports"))
         self.nav_rules.setText(tr("nav.rules"))
         self.nav_settings.setText(tr("nav.settings"))
@@ -572,6 +633,7 @@ class MainWindow(QMainWindow):
         self.theme_button.setText(tr(f"set.theme_{appearance_manager().choice()}"))
         self.theme_button.setToolTip(tr("set.group_appearance"))
         self.reports.retranslate()
+        self.sessions.retranslate()
 
         if self._empty is not None:
             self._empty.set_texts(tr("mw.empty"), tr("mw.empty_action"))
@@ -629,6 +691,8 @@ class MainWindow(QMainWindow):
         if self.pages.currentWidget() is self.reports:
             # Reports read stored history: rebuild them only while visible.
             self.reports.refresh(snapshot, self.service.clock.local_now())
+        elif self.pages.currentWidget() is self.sessions:
+            self.sessions.refresh(snapshot, self.service.clock.local_now())
         if self.tray is not None:
             self.tray.update_status(snapshot)
 

@@ -8,7 +8,7 @@ without a display. The Qt layer in `app/ui/qt/` only paints these values.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from app.core.types import Action, Mode, RuleState, RuleType
@@ -703,3 +703,123 @@ def timeline(records: list[dict], limit: int = 40) -> list[str]:
 def window_title(snapshot) -> str:
     _role, text = health(snapshot)
     return tr("title.window", state=text)
+
+
+# --------------------------------------------------------------- study sessions
+@dataclass(frozen=True)
+class SessionRow:
+    """One dated sitting as the sessions screen shows it."""
+
+    session_id: int | None
+    date: str
+    time_label: str
+    day_label: str
+    subject: str
+    name: str
+    duration_label: str
+    allowed_label: str
+    active: bool = False
+
+
+@dataclass(frozen=True)
+class SessionsView:
+    """The screen's content: today first, then what is coming, then history."""
+
+    today: tuple[SessionRow, ...] = ()
+    upcoming: tuple[SessionRow, ...] = ()
+    past: tuple[SessionRow, ...] = ()
+    banner: str = ""
+    next_label: str = ""
+    count_label: str = ""
+
+    @property
+    def empty(self) -> bool:
+        return not (self.today or self.upcoming or self.past)
+
+
+def session_day_label(day: str) -> str:
+    """`2026-12-21` -> `Mon 21/12`, with the weekday from the catalog."""
+    try:
+        parsed = datetime.fromisoformat(day).date()
+    except ValueError:
+        return day
+    return f"{tr(f'day.{DAY_ORDER[parsed.weekday()]}')} {parsed.day}/{parsed.month}"
+
+
+def sessions_view(snapshot, now: datetime | None = None) -> SessionsView:
+    """Group the stored sittings around `now`: today, upcoming, finished.
+
+    Today comes first because it is the only group that can be acted on right
+    now. A sitting that already ended stays visible under Finished instead of
+    disappearing, so the screen never looks like the plan was lost.
+    """
+    now = now or datetime.now().astimezone()
+    today_key = now.date().isoformat()
+    raw = getattr(snapshot, "study_sessions", None) or []
+    active = getattr(snapshot, "study_active", None)
+    active_id = active.get("id") if isinstance(active, dict) else None
+
+    today: list[SessionRow] = []
+    upcoming: list[SessionRow] = []
+    past: list[SessionRow] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        day = str(item.get("date") or "")
+        start = str(item.get("start_time") or "")
+        duration = int(item.get("duration_seconds") or 0)
+        row = SessionRow(
+            session_id=item.get("id"),
+            date=day,
+            time_label=start,
+            day_label=session_day_label(day),
+            subject=str(item.get("subject") or ""),
+            name=str(item.get("name") or ""),
+            duration_label=format_duration(duration),
+            allowed_label=", ".join(item.get("allowed_apps") or []) or tr("study.allowed_none"),
+            active=bool(active_id is not None and item.get("id") == active_id),
+        )
+        if day < today_key:
+            past.append(row)
+        elif day == today_key:
+            started_minutes = _minutes(start)
+            end_minutes = started_minutes + duration // 60
+            now_minutes = now.hour * 60 + now.minute
+            if row.active or end_minutes > now_minutes:
+                today.append(row)
+            else:
+                past.append(row)
+        else:
+            upcoming.append(row)
+
+    past.reverse()  # most recent first: history reads backwards
+    view = SessionsView(
+        today=tuple(today),
+        upcoming=tuple(upcoming),
+        past=tuple(past),
+        count_label=tr("study.count", count=len(raw)),
+    )
+    if isinstance(active, dict):
+        view = replace(view, banner=(
+            f"{tr('study.now')} · {active.get('subject', '')} · "
+            + tr("study.left", duration=format_duration(int(active.get("remaining_seconds") or 0)))
+            + " · " + tr("study.ends_at", time=str(active.get("ends_at") or "")[11:16])
+        ))
+    else:
+        upcoming_next = getattr(snapshot, "study_next", None)
+        if isinstance(upcoming_next, dict):
+            view = replace(view, next_label=(
+                tr("study.next", subject=upcoming_next.get("subject", "")) + " · "
+                + tr("study.next_at",
+                     date=session_day_label(str(upcoming_next.get("date") or "")),
+                     time=str(upcoming_next.get("start_time") or ""))
+            ))
+    return view
+
+
+def _minutes(hhmm: str) -> int:
+    try:
+        hour, minute = (int(part) for part in hhmm.split(":")[:2])
+    except (ValueError, TypeError):
+        return 0
+    return hour * 60 + minute
