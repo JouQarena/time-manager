@@ -15,6 +15,7 @@ import argparse
 import logging
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from app import __version__
@@ -262,10 +263,15 @@ def cmd_ipc_selftest() -> int:
 
 
 def _start_staged_build_if_newer() -> bool:
-    """Launch a build downloaded by the updater, then let this one exit.
+    """Hand off to a build the updater downloaded, then let this copy exit.
 
-    Only in the frozen app: a source checkout has nothing to swap. The staged
-    build is newer than this one by definition, so it cannot bounce back here.
+    His shortcut keeps pointing at the folder he first unzipped: that copy only
+    ever acts as the entry point, and the newest staged build does the work. The
+    staged build is newer by definition, so it cannot bounce back here.
+
+    Frozen only: a source checkout has nothing to hand off to, and the test
+    suite must never spawn a process. If the staged build dies within a few
+    seconds, this copy runs instead of leaving him with nothing.
     """
     if not getattr(sys, "frozen", False):
         return False
@@ -278,12 +284,21 @@ def _start_staged_build_if_newer() -> bool:
         return False
     for name in ("TimeManagerTray.exe", "TimeManager.exe"):
         exe = staged / name
-        if exe.is_file():
-            try:
-                subprocess.Popen([str(exe)], cwd=str(staged))
-            except OSError:
-                return False
+        if not exe.is_file():
+            continue
+        try:
+            child = subprocess.Popen([str(exe)], cwd=str(staged))
+        except OSError:
+            continue
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline and child.poll() is None:
+            time.sleep(0.2)
+        code = child.poll()
+        if code is None or code in (0, 3):
+            # Still running, or it started and bowed out cleanly (3 = another
+            # copy already up). Either way the newest build is the one alive.
             return True
+        # It crashed inside four seconds: keep this build running.
     return False
 
 
