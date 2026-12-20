@@ -28,12 +28,13 @@ jobs:
       # PySide6 needs system GL/EGL libraries that ubuntu-latest runners
       # don't ship; without them importing PySide6 fails with
       # "libEGL.so.1: cannot open shared object file".
-      # QtMultimedia (the study session sound) needs the VA driver as well:
-      # without it the import fails with "libva-drm.so.2: cannot open shared
-      # object file". Windows, the platform the app ships on, is unaffected.
+      # QtMultimedia (the study session sound) needs the VA driver and the
+      # PulseAudio client as well: without them the import fails with
+      # "libva-drm.so.2" and then "libpulse.so.0: cannot open shared object
+      # file". Windows, the platform the app ships on, is unaffected.
       - name: Install Qt system libraries (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libva2 libva-drm2
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libva2 libva-drm2 libpulse0
 
       - name: Install dependencies
         run: pip install -r requirements.txt
