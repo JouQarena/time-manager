@@ -573,27 +573,41 @@ class MainWindow(QMainWindow):
         result = self.service.import_study_plan(text)
         if not result.ok:
             detail = "\n".join(problem.describe() for problem in result.problems[:8])
-            QMessageBox.warning(
-                self, tr("study.title"),
+            self._study_message(
+                QMessageBox.Warning,
                 tr("study.import_failed", count=len(result.problems)) + "\n\n" + detail,
             )
         elif result.skipped_existing:
-            QMessageBox.information(
-                self, tr("study.title"),
+            self._study_message(
+                QMessageBox.Information,
                 tr("study.import_skipped", count=result.imported,
                    skipped=result.skipped_existing),
             )
         else:
-            QMessageBox.information(
-                self, tr("study.title"), tr("study.import_ok", count=result.imported),
+            self._study_message(
+                QMessageBox.Information, tr("study.import_ok", count=result.imported),
             )
         self.refresh_sessions()
 
+    def _study_message(self, icon, text: str) -> None:
+        """One message box, with a translated button instead of Qt's "OK"."""
+        box = QMessageBox(self)
+        box.setIcon(icon)
+        box.setWindowTitle(tr("study.title"))
+        box.setText(text)
+        box.setStandardButtons(QMessageBox.Ok)
+        box.button(QMessageBox.Ok).setText(tr("dlg.ok"))
+        box.exec()
+
     def _delete_study_session(self, session_id: int) -> None:
-        answer = QMessageBox.question(
-            self, tr("study.title"), tr("study.delete") + "?",
-        )
-        if answer != QMessageBox.Yes:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle(tr("study.title"))
+        box.setText(tr("study.delete") + "?")
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
+        box.button(QMessageBox.Yes).setText(tr("dlg.delete"))
+        box.button(QMessageBox.Cancel).setText(tr("dlg.cancel"))
+        if box.exec() != QMessageBox.Yes:
             return
         if self.service.delete_study_session(int(session_id)):
             self.statusBar().showMessage(tr("study.deleted"), 4000)

@@ -347,7 +347,7 @@ class SettingsDialog(QDialog):
         self._sound_label.setText(tr("set.study_sound"))
         self.sound_enabled.setText(tr("set.study_sound_enabled"))
         self.sound_choose.setText(tr("set.study_sound_choose"))
-        self.sound_builtin.setText(tr("set.study_sound_builtin"))
+        self.sound_builtin.setText(tr("set.study_sound_restore"))
         self.sound_hint.setText(tr("set.study_sound_hint"))
         if not self.sound_path.text():
             self.sound_path.setPlaceholderText(tr("set.study_sound_builtin"))

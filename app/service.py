@@ -48,7 +48,12 @@ from app.core.rules.models import Rule
 from app.core.study.importer import ImportResult, import_study_plan
 from app.core.study.models import StudySession
 from app.core.study.policy import AllowlistPolicy
-from app.core.study.runner import ActiveSession, StudySessionMachine
+from app.core.study.runner import (
+    ActiveSession,
+    StudySessionMachine,
+    active_session,
+    next_session,
+)
 from app.core.study.sounds import (
     ENABLED_KEY as STUDY_SOUND_ENABLED_KEY,
     SETTING_KEY as STUDY_SOUND_KEY,

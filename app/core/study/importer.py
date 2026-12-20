@@ -51,17 +51,32 @@ ENTRY_KEYS = frozenset({
 
 @dataclass(frozen=True)
 class PlanProblem:
-    """One entry (or the document) the importer refused to read."""
+    """One entry (or the document) the importer refused to read.
+
+    `reason` is the precise English diagnostic (logs, tests, a bug report);
+    `key` and `params` render the same fact in the user's language, so an
+    Arabic screen does not answer an Arabic question in English.
+    """
 
     index: int  # 1-based position in the document, 0 for a document problem
     name: str
     reason: str
+    key: str = ""
+    params: tuple[tuple[str, object], ...] = ()
+
+    def text(self) -> str:
+        """The reason in the current language (falls back to `reason`)."""
+        if not self.key:
+            return self.reason
+        from app.i18n import tr
+
+        return tr(self.key, **dict(self.params))
 
     def describe(self) -> str:
         if self.index <= 0:
-            return self.reason
+            return self.text()
         label = f"{self.index}. {self.name}".strip()
-        return f"{label}: {self.reason}"
+        return f"{label}: {self.text()}"
 
 
 @dataclass(frozen=True)
@@ -100,32 +115,41 @@ class ImportResult:
 def parse_study_plan(text: str) -> PlanImport:
     """Read a plan document into sessions, or report what could not be read."""
     if text is None or not text.strip():
-        return PlanImport(problems=(PlanProblem(0, "", "The file is empty."),))
+        return PlanImport(problems=(PlanProblem(
+            0, "", "The file is empty.", key="study.problem.empty",
+        ),))
     try:
         document = json.loads(text.lstrip("\ufeff"))
     except json.JSONDecodeError as exc:
-        return PlanImport(
-            problems=(PlanProblem(0, "", f"Invalid JSON at line {exc.lineno}: {exc.msg}."),)
-        )
+        return PlanImport(problems=(PlanProblem(
+            0, "", f"Invalid JSON at line {exc.lineno}: {exc.msg}.",
+            key="study.problem.json", params=(("line", exc.lineno), ("message", exc.msg)),
+        ),))
     if not isinstance(document, dict):
-        return PlanImport(
-            problems=(PlanProblem(0, "", "The file must contain one JSON object."),)
-        )
+        return PlanImport(problems=(PlanProblem(
+            0, "", "The file must contain one JSON object.",
+            key="study.problem.not_object",
+        ),))
 
     found_format = document.get("format")
     if found_format != FORMAT:
         return PlanImport(problems=(PlanProblem(
             0, "",
             f"This is not a study plan: format is {found_format!r}, expected {FORMAT!r}.",
+            key="study.problem.format",
+            params=(("found", str(found_format)), ("expected", FORMAT)),
         ),))
 
     raw_entries = document.get("sessions")
     if not isinstance(raw_entries, list):
         return PlanImport(problems=(PlanProblem(
             0, "", 'The file has no "sessions" list.',
+            key="study.problem.no_sessions",
         ),))
     if not raw_entries:
-        return PlanImport(problems=(PlanProblem(0, "", "The plan has no sessions."),))
+        return PlanImport(problems=(PlanProblem(
+            0, "", "The plan has no sessions.", key="study.problem.no_entries",
+        ),))
 
     sessions: list[StudySession] = []
     problems: list[PlanProblem] = []
@@ -141,6 +165,7 @@ def parse_study_plan(text: str) -> PlanImport:
             problems.append(PlanProblem(
                 position, session.name,
                 f"the same sitting already appears at entry {seen[identity]}",
+                key="study.problem.duplicate", params=(("first", seen[identity]),),
             ))
             continue
         seen[identity] = position
@@ -183,13 +208,17 @@ def import_study_plan(db, text: str) -> ImportResult:
 def _read_entry(position: int, entry: object) -> tuple[StudySession | None, PlanProblem | None]:
     """Turn one document entry into a StudySession, or say why it cannot."""
     if not isinstance(entry, dict):
-        return None, PlanProblem(position, "", "the entry is not an object.")
+        return None, PlanProblem(
+            position, "", "the entry is not an object.",
+            key="study.problem.entry_not_object",
+        )
     name = str(entry.get("name") or "").strip()
 
     unknown = sorted(set(entry) - ENTRY_KEYS)
     if unknown:
         return None, PlanProblem(
             position, name, "unsupported field(s): " + ", ".join(unknown),
+            key="study.problem.unknown_field", params=(("fields", ", ".join(unknown)),),
         )
 
     recurrence = str(entry.get("recurrence") or "").strip().upper()
@@ -198,6 +227,7 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
         return None, PlanProblem(
             position, name,
             f"recurrence is {shown}; this build stores dated sessions, so only ONCE can be imported",
+            key="study.problem.recurrence", params=(("value", shown),),
         )
 
     for key in ("allowed_domains", "counted_domains"):
@@ -206,6 +236,7 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
             return None, PlanProblem(
                 position, name,
                 f"{key} lists websites, and a session here has no website allow-list yet",
+                key="study.problem.domains", params=(("field", key),),
             )
 
     missing = [key for key in ("subject", "pdf_path", "start_time",
@@ -213,6 +244,7 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
     if missing:
         return None, PlanProblem(
             position, name, "missing " + ", ".join(missing),
+            key="study.problem.missing", params=(("fields", ", ".join(missing)),),
         )
 
     try:
@@ -228,8 +260,35 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
             enabled=bool(entry.get("enabled", True)),
         )
     except (ValueError, TypeError) as exc:
-        return None, PlanProblem(position, name, str(exc))
+        key, params = _model_problem(str(exc))
+        return None, PlanProblem(
+            position, name, str(exc), key=key, params=params,
+        )
     return session, None
+
+
+#: The model's fixed validation messages, mapped to catalog keys so the
+#: refusal reads in his language instead of half in English.
+_MODEL_PROBLEMS: tuple[tuple[str, str], ...] = (
+    ("Session duration must be between", "study.problem.bad_duration"),
+    ("Start time must be HH:MM", "study.problem.bad_time"),
+    ("Start time must use whole minutes", "study.problem.bad_time"),
+    ("Session date must be YYYY-MM-DD", "study.problem.bad_date"),
+    ("Choose the PDF this session opens", "study.problem.bad_pdf"),
+    ("The session file must be a PDF", "study.problem.bad_pdf"),
+    ("Session name must contain", "study.problem.bad_name"),
+    ("Subject must contain", "study.problem.bad_subject"),
+)
+
+
+def _model_problem(message: str) -> tuple[str, tuple[tuple[str, object], ...]]:
+    for prefix, key in _MODEL_PROBLEMS:
+        if message.startswith(prefix):
+            return key, ()
+    if message.startswith("Studying apps must also be allowed:"):
+        apps = message.split(":", 1)[1].strip()
+        return "study.problem.counted_not_allowed", (("apps", apps),)
+    return "study.problem.invalid", (("detail", message),)
 
 
 def _overlaps(sessions: list[StudySession]) -> tuple[str, ...]:

@@ -67,7 +67,7 @@ def test_one_unreadable_entry_imports_nothing(db):
     assert result.imported == 0
     assert db.count_study_sessions() == 0
     assert result.problems[0].index == 2
-    assert "duration" in result.problems[0].describe()
+    assert "24 hours" in result.problems[0].describe()
 
 
 def test_weekly_entry_is_reported_not_guessed(db):

@@ -212,3 +212,41 @@ def test_a_session_starts_the_built_in_rain_on_a_gapless_loop(qapp):
         assert window._study_player is None
     finally:
         service.stop(backup=False)
+
+
+def test_the_status_surface_reports_the_running_sitting(tmp_path):
+    """A running session must reach the UI: banner, reader and chip all read it."""
+    import os
+    from datetime import datetime as dt
+
+    from app.core.clock import FakeClock
+    from app.service import AgentService
+    from app.testing.fakes import FakeProcessSource
+
+    os.environ.setdefault("HOME", str(tmp_path))
+    service = AgentService(
+        tmp_path / "t.db",
+        clock=FakeClock(dt(2026, 12, 21, 16, 30)),
+        source=FakeProcessSource(),
+        concurrency_guard=False,
+        bind_ipc=False,
+    )
+    service.start()
+    try:
+        from app.core.study.models import StudySession
+
+        service.db.add_study_session(StudySession(
+            date="2026-12-21", start_time="16:00", duration_seconds=3600,
+            subject="منطق", name="منطق · صفحة 1 لصفحة 21", pdf_path="المنطق.pdf",
+            allowed_apps=("timemanagertray.exe",),
+        ))
+        snapshot = service.snapshot()
+        assert snapshot.study_active is not None
+        assert snapshot.study_active["subject"] == "منطق"
+        assert snapshot.study_active["remaining_seconds"] == 1800
+        assert snapshot.study_next is None
+        view = viewmodel.sessions_view(snapshot, dt(2026, 12, 21, 16, 30).astimezone())
+        assert view.today[0].active is True
+        assert view.banner
+    finally:
+        service.stop(backup=False)
