@@ -43,6 +43,11 @@ $exe = ".\dist\TimeManager\TimeManager.exe"
 # instead: it caught a 1.1.0 build that shipped without QtPdf.
 & $exe --reader-selftest
 if ($LASTEXITCODE -ne 0) { throw "The frozen build cannot open the study reader (see above)." }
+# The bundled typefaces are copied in by the spec, so a packaging change can
+# drop them and the font row would silently fall back. This fails the build
+# instead: it checks each family's files and licence, and that Qt registers it.
+& $exe --font-selftest
+if ($LASTEXITCODE -ne 0) { throw "The frozen build cannot load the bundled typefaces (see above)." }
 Remove-Item "$env:TEMP\tm-smoke.db*" -ErrorAction SilentlyContinue
 
 # 5. Portable zip ----------------------------------------------------------------
