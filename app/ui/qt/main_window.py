@@ -288,6 +288,7 @@ class MainWindow(QMainWindow):
         self.rules_meta = label("", "CardSub")
         rules_header.addWidget(self.rules_meta)
         self.new_rule_button = QPushButton(tr("mw.new_rule"))
+        self.new_rule_button.setObjectName("Primary")
         self.new_rule_button.clicked.connect(self._new_rule)
         rules_header.addWidget(self.new_rule_button)
         rules_column.addLayout(rules_header)

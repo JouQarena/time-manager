@@ -312,6 +312,7 @@ class RuleDialog(QDialog):
         # which left "Save" and "Cancel" sitting in the middle of an Arabic
         # dialog. Every label in this app comes from the catalog instead.
         self.save_button.setText(tr("dlg.save"))
+        self.save_button.setObjectName("Primary")
         self.cancel_button.setText(tr("dlg.cancel"))
         outer.addWidget(buttons)
 

@@ -251,6 +251,7 @@ class SessionsPage(QWidget):
         self.count_label = label("", "CardSub")
         header.addWidget(self.count_label, 0, Qt.AlignTop)
         self.import_button = QPushButton(tr("study.import"))
+        self.import_button.setObjectName("Primary")
         self.import_button.setCursor(Qt.PointingHandCursor)
         self.import_button.clicked.connect(self.import_requested.emit)
         header.addWidget(self.import_button, 0, Qt.AlignTop)

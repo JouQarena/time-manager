@@ -125,6 +125,7 @@ class TourOverlay(QWidget):
         self.back_button.setObjectName("Ghost")
         self.back_button.clicked.connect(self.back)
         self.next_button = QPushButton()
+        self.next_button.setObjectName("Primary")
         self.next_button.clicked.connect(self.next)
         buttons.addWidget(self.skip_button)
         buttons.addStretch(1)

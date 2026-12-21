@@ -48,8 +48,11 @@ def pairs(palette: theme.Palette):
         ("dim on window", palette.text_dim, palette.bg, TEXT_MIN),
         ("dim on card", palette.text_dim, palette.surface, TEXT_MIN),
         ("dim on chip", palette.text_dim, palette.surface_alt, TEXT_MIN),
-        # buttons
-        ("button label", palette.accent_text, palette.accent, TEXT_MIN),
+        # buttons: the neutral one most of them are, then the filled primary
+        ("button label", palette.text, palette.surface_alt, TEXT_MIN),
+        ("button label, hover", palette.text, palette.line, TEXT_MIN),
+        ("primary label", palette.accent_text, palette.accent, TEXT_MIN),
+        ("primary label, hover", palette.accent_text, palette.accent_hover, TEXT_MIN),
         ("button label, hover", palette.accent_text, palette.accent_hover, TEXT_MIN),
         ("danger label", palette.danger_text, palette.danger, TEXT_MIN),
         ("danger label, hover", palette.danger_text, palette.danger_hover, TEXT_MIN),

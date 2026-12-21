@@ -106,6 +106,8 @@ class SessionEditDialog(QDialog):
         self._allowed_label.setText(tr("study.edit_allowed"))
         self.note.setText(tr("study.edit_note"))
         self.buttons.button(QDialogButtonBox.Save).setText(tr("study.edit_save"))
+        self.buttons.button(QDialogButtonBox.Save).setObjectName("Primary")
+        self.buttons.button(QDialogButtonBox.Cancel).setObjectName("Ghost")
         self.buttons.button(QDialogButtonBox.Cancel).setText(tr("study.cancel"))
 
     # ------------------------------------------------------------------- save

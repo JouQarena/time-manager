@@ -129,6 +129,7 @@ class ExtensionHelpDialog(QDialog):
         buttons.addWidget(self.open_folder)
         buttons.addStretch(1)
         self.close_button = QPushButton(tr("help.close"))
+        self.close_button.setObjectName("Primary")
         self.close_button.clicked.connect(self.accept)
         buttons.addWidget(self.close_button)
         outer.addLayout(buttons)

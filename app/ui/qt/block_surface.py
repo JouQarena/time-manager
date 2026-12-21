@@ -81,6 +81,7 @@ class BlockSurface(QWidget):
         card.addWidget(self.reason)
 
         self.button = QPushButton(tr("study.block_return"))
+        self.button.setObjectName("Primary")
         self.button.setCursor(Qt.PointingHandCursor)
         self.button.clicked.connect(self.return_requested.emit)
         card.addWidget(self.button, 0, Qt.AlignHCenter)
