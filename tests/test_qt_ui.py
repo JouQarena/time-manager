@@ -1489,3 +1489,93 @@ def test_the_bundled_typefaces_are_all_usable(qapp):
         font_id = QFontDatabase.addApplicationFont(str(root / files[0]))
         assert font_id >= 0
         assert QFontDatabase.applicationFontFamilies(font_id)
+
+
+def test_the_settings_port_moves_the_live_link(qapp, tmp_path):
+    """Saving a new port listens on it at once; a taken port says why."""
+    import socket
+
+    from app.database.db import Database
+    from app.i18n import tr
+    from app.service import AgentService
+    from app.ui.qt.settings_dialog import SettingsDialog
+
+    def free_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+
+    first = free_port()
+    seed = Database(tmp_path / "tm.db").connect()
+    seed.set_setting("ipc_port", first)
+    seed.close()
+    service = AgentService(tmp_path / "tm.db", concurrency_guard=False)
+    assert service.start()
+    try:
+        dialog = SettingsDialog(service)
+        live = service.ipc_listening_port()
+        assert live
+        assert dialog.link_state.text() == tr("set.port_listening", port=live)
+
+        second = free_port()
+        dialog.port.setValue(second)
+        dialog._save()
+        assert service.ipc_listening_port() == second
+        assert dialog.link_state.text() == tr("set.port_listening", port=second)
+
+        taken = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        taken.bind(("127.0.0.1", 0))
+        taken.listen(1)
+        try:
+            busy = taken.getsockname()[1]
+            dialog.port.setValue(busy)
+            dialog._save()
+            assert service.ipc_listening_port() == second  # unchanged
+            assert dialog.port.value() == second            # shown as it is
+            assert tr("set.port_busy", port=busy) in dialog.link_state.text()
+        finally:
+            taken.close()
+        dialog.close()
+    finally:
+        service.stop(backup=False)
+
+
+def test_the_empty_sessions_button_reaches_the_import_path(qapp, service):
+    """The centred button on an empty sessions screen must do something.
+
+    It was built and never connected, so the header button imported and the
+    big one in the middle did nothing. Both must reach the same action.
+    """
+    from types import SimpleNamespace
+
+    from app.ui.qt.sessions import SessionsPage
+
+    page = SessionsPage()
+    page.show()
+    fired: list[bool] = []
+    page.import_requested.connect(lambda: fired.append(True))
+    page.refresh(SimpleNamespace(study_sessions=[], study_activity={},
+                                 study_active=None, study_next=None))
+    assert not page.empty.isHidden()
+    assert page.empty.action_button.isVisible()
+
+    page.empty.action_button.click()
+    assert fired == [True]
+
+    fired.clear()
+    page.import_button.click()
+    assert fired == [True]  # the header button, the same path
+    page.close()
+
+
+def test_the_empty_reports_button_reaches_the_rule_editor(qapp, service):
+    from app.ui.qt.reports import ReportsPage
+
+    page = ReportsPage()
+    page.show()
+    fired: list[bool] = []
+    page.empty_action.connect(lambda: fired.append(True))
+    page.empty.setVisible(True)
+    page.empty.action_button.click()
+    assert fired == [True]
+    page.close()

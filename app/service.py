@@ -760,6 +760,66 @@ class AgentService:
         assert self.db is not None
         return self.db.backup(profile_dir() / "backups")
 
+    def ipc_listening_port(self) -> int | None:
+        """The port the browser link is actually on right now, or None."""
+        if self.ipc is None:
+            return None
+        return getattr(self.ipc, "bound_port", None)
+
+    def set_ipc_port(self, port: int) -> tuple[bool, str]:
+        """Listen on `port` now, not at the next start.
+
+        The Settings dialog used to write the number and leave the running
+        server where it was, so the extension was pointed at a port nothing
+        listened on until the app restarted: the extension says "still
+        connecting" and the app looks fine. The new server is started before
+        the old one is stopped, so a port that cannot be bound leaves the
+        working link alone and the caller can say why.
+        """
+        # The reason comes back as a code, not a raw exception: the dialog turns
+        # it into one plain sentence, and the technical text goes in a tooltip.
+        try:
+            port = int(port)
+        except (TypeError, ValueError):
+            return False, "range"
+        if not 1024 <= port <= 65535:
+            return False, "range"
+        if self.db is None:
+            return False, "not_running"
+        if self.ipc is None or self.bridge is None:
+            self.db.set_setting("ipc_port", port)
+            return False, "link_down"
+        note = getattr(self.ipc, "disabled_note", "")
+        if note:
+            self.db.set_setting("ipc_port", port)
+            return False, "link_down"
+        current = getattr(self.ipc, "bound_port", None)
+        if current == port:
+            self.db.set_setting("ipc_port", port)
+            return True, ""
+        candidate = IpcServer(
+            self.bridge,
+            port=port,
+            agent_version=self.agent_version,
+            rate_limit_count=self.ipc.rate_limit_count,
+            rate_limit_window=self.ipc.rate_limit_window,
+            theme_provider=lambda: getattr(self.settings, "theme", ""),
+        )
+        if not candidate.start():
+            reason = candidate.last_error or ""
+            candidate.stop()
+            code = "busy" if "address already in use" in reason.lower() else "bind"
+            self._ipc_last_reason = reason
+            return False, code
+        previous, self.ipc = self.ipc, candidate
+        previous.stop()
+        self.db.set_setting("ipc_port", port)
+        try:
+            self.db.log_audit("IPC_PORT_CHANGED", "info", f"{current} -> {port}")
+        except Exception:  # noqa: BLE001 - the audit must not undo the move
+            log.debug("Could not audit the port change.", exc_info=True)
+        return True, ""
+
     def regenerate_token(self) -> str:
         """Rotate the pairing token and restart the browser link with it.
 

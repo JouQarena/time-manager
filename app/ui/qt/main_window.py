@@ -328,7 +328,7 @@ class MainWindow(QMainWindow):
         outer.addLayout(content, 1)
 
         self.reports = ReportsPage()
-        self.reports.empty_action.clicked.connect(self._new_rule)
+        self.reports.empty_action.connect(self._new_rule)
         self.pages.addWidget(self.reports)
 
         self.sessions = SessionsPage()
@@ -976,7 +976,7 @@ class MainWindow(QMainWindow):
             self._cards.clear()
             if self._empty is None:
                 self._empty = EmptyState(tr("mw.empty"), tr("mw.empty_action"))
-                self._empty.action_button.clicked.connect(self._new_rule)
+                self._empty.action_clicked.connect(self._new_rule)
                 self.rules_layout.insertWidget(0, self._empty)
             return
         if self._empty is not None:

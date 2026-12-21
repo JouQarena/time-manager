@@ -489,6 +489,16 @@ class SecurityBanner(QFrame):
 
 
 class EmptyState(QFrame):
+    """A screen with nothing on it yet, and the one action that fixes that.
+
+    The action reports itself through `action_clicked` rather than leaving the
+    caller to find the button: a page that builds an empty state and forgets
+    the button was a real bug (the sessions screen's "Import plan..." did
+    nothing), and this makes forgetting impossible to do silently.
+    """
+
+    action_clicked = Signal()
+
     def __init__(self, text: str, action_text: str = "", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Panel")
@@ -500,6 +510,7 @@ class EmptyState(QFrame):
         layout.addWidget(self.body_label)
         self.action_button = QPushButton(action_text or ", ")
         self.action_button.setVisible(bool(action_text))
+        self.action_button.clicked.connect(self.action_clicked.emit)
         row = QHBoxLayout()
         row.addStretch(1)
         row.addWidget(self.action_button)

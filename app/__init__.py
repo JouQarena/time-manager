@@ -1,3 +1,3 @@
 """Time Manager desktop agent."""
 
-__version__ = "1.4.0"  # four bundled Arabic typefaces, chosen in Settings
+__version__ = "1.4.1"  # the extension link listens where it says, and the empty button imports

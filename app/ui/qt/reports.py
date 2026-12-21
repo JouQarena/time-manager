@@ -91,7 +91,9 @@ class ReportsPage(QWidget):
         self.empty = EmptyState(tr("report.empty"), tr("report.empty_action"))
         self.empty.setVisible(False)
         outer.addWidget(self.empty)
-        self.empty_action = self.empty.action_button
+        # The same action as the header button; wired through the empty state's
+        # own signal so it cannot be left dangling.
+        self.empty_action = self.empty.action_clicked
 
     # ------------------------------------------------------------------ paint
     def _clear_table(self) -> None:

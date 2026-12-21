@@ -296,6 +296,7 @@ class SessionsPage(QWidget):
         outer.addWidget(self.scroll, 1)
 
         self.empty = EmptyState(tr("study.empty"), tr("study.import"))
+        self.empty.action_clicked.connect(self.import_requested.emit)
         self.empty.setVisible(False)
         outer.addWidget(self.empty)
 

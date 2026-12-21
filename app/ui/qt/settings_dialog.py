@@ -182,6 +182,18 @@ class SettingsDialog(QDialog):
         self.regenerate.clicked.connect(self._regenerate)
         browser_layout.addRow("", self.regenerate)
 
+        # Pairing is manual, so the three things the extension needs are shown
+        # together and can be copied together, and the row says whether the
+        # link is actually listening rather than leaving that to the extension.
+        self.copy_pairing = QPushButton()
+        self.copy_pairing.setObjectName("Ghost")
+        self.copy_pairing.clicked.connect(self._copy_pairing)
+        browser_layout.addRow("", self.copy_pairing)
+        self.link_state = _hint("")
+        browser_layout.addRow("", self.link_state)
+        self.pairing_hint = _hint("")
+        browser_layout.addRow("", self.pairing_hint)
+
         self.browser_hint = _hint(tr("set.hint"))
         browser_layout.addRow("", self.browser_hint)
         self._form_column.addWidget(self.browser_box)
@@ -405,6 +417,9 @@ class SettingsDialog(QDialog):
         self.copy_button.setText(tr("set.copy"))
         self.regenerate.setText(tr("set.regen"))
         self.browser_hint.setText(tr("set.hint"))
+        self.copy_pairing.setText(tr("set.copy_pairing"))
+        self.pairing_hint.setText(tr("set.pairing_hint"))
+        self._refresh_link_state()
 
         self.general_box.setTitle(tr("set.group_general"))
         self.startup.setText(tr("set.startup"))
@@ -449,6 +464,30 @@ class SettingsDialog(QDialog):
     def _set_setting(self, key: str, value) -> None:
         assert self.service.db is not None
         self.service.db.set_setting(key, value)
+
+    def _refresh_link_state(self) -> None:
+        """Say whether anything is listening, and on which port."""
+        live = self.service.ipc_listening_port()
+        if live:
+            self.link_state.setText(tr("set.port_listening", port=live))
+            return
+        self.link_state.setText(tr(
+            "set.port_not_listening",
+            error=getattr(self.service, "last_error", "") or tr("link.unavailable"),
+        ))
+
+    def _copy_pairing(self) -> None:
+        """Copy host, port and token as one block for the extension."""
+        from PySide6.QtWidgets import QApplication
+
+        live = self.service.ipc_listening_port() or int(self.port.value())
+        block = (
+            f"{tr('set.pair_host')}: 127.0.0.1\n"
+            f"{tr('set.pair_port')}: {live}\n"
+            f"{tr('set.pair_token')}: {self.service.token}"
+        )
+        QApplication.clipboard().setText(block)
+        _say(self.message, tr("set.pairing_copied"))
 
     def _toggle_token(self, revealed: bool) -> None:
         self.token.setEchoMode(QLineEdit.Normal if revealed else QLineEdit.Password)
@@ -579,7 +618,29 @@ class SettingsDialog(QDialog):
         self._set_setting("require_browser_foreground", self.browser_foreground.isChecked())
         self._set_setting("graceful_close_timeout_seconds", self.close_timeout.value())
         self._set_setting("notifications_enabled", self.notifications.isChecked())
-        self._set_setting("ipc_port", self.port.value())
+        # The port is a live setting: move the listener now, and if the new
+        # port cannot be opened, say so and show the one still in use.
+        port = int(self.port.value())
+        moved, why = self.service.set_ipc_port(port)
+        port_note = ""
+        if not moved:
+            key = {
+                "busy": "set.port_busy",
+                "range": "set.port_range",
+                "not_running": "set.port_no_agent",
+                "link_down": "set.port_link_down",
+            }.get(why, "set.port_bind_failed")
+            port_note = tr(key, port=port)
+            detail = str(getattr(self.service, "_ipc_last_reason", "") or "")
+            self.link_state.setToolTip(detail)
+            live = self.service.ipc_listening_port()
+            if live:
+                self.port.setValue(live)
+            # Right under the port field, where he is looking, not only in the
+            # dialog's message line at the bottom.
+            self.link_state.setText(port_note)
+        else:
+            self._refresh_link_state()
 
         # Autostart is a Windows registry entry; report what actually happened.
         startup_note = ""
@@ -600,4 +661,9 @@ class SettingsDialog(QDialog):
                 watchdog_note = tr("set.watchdog_note", action=result.action.lower(),
                                    detail=result.detail)
 
-        _say(self.message, tr("set.saved") + startup_note + watchdog_note)
+        # A port that could not be opened is the one thing he must not miss,
+        # so it replaces the plain "Saved" line instead of being buried in it.
+        if port_note:
+            _say(self.message, port_note + startup_note + watchdog_note, "warn")
+        else:
+            _say(self.message, tr("set.saved") + startup_note + watchdog_note)
