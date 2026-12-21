@@ -1,3 +1,3 @@
 """Time Manager desktop agent."""
 
-__version__ = "1.4.2"  # one store per setting, and the audit stops counting in-flight closes
+__version__ = "1.5.0"  # Windows dark, with the violet kept for selection and focus
