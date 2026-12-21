@@ -28,10 +28,11 @@
 | Game signals | `tests/test_game_signals.py` | Live Client API over a real local socket, log freshness, phase parsing |
 | Detector selftest | `tests/test_detector_selftest.py` | `--detector-selftest` steps, wiring, profile plugin dir, status block |
 
-Run: `pytest -q` from `time-manager/` (**597 tests**), plus
+Run: `pytest -q` from `time-manager/` (the whole suite), plus
 `python -m app.main --ipc-selftest` and `python -m app.main --detector-selftest`
-as end-to-end acceptance runs. CI gate (Phase 8): all green on Windows + Linux,
-plus `python -m compileall`.
+as end-to-end acceptance runs. CI gate: all green on Windows + Linux, plus the
+`static` job (`python -m compileall` and `ruff check --select E9,F63,F7,F82`,
+which finds syntax errors and undefined names, not style).
 
 ### What the UI tests pin down
 

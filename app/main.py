@@ -93,6 +93,18 @@ def cmd_status(db_path: str | None) -> int:
         db.close()
 
 
+def watchdog_status(installed: bool | None) -> str:
+    """One phrase for the watchdog's three states.
+
+    `is_installed()` answers None where the question does not apply (a
+    non-Windows machine has no Task Scheduler entry to look for), so the
+    caller needs three words, not a boolean.
+    """
+    if installed is None:
+        return "unavailable (non-Windows)"
+    return "installed" if installed else "not installed"
+
+
 def cmd_security(db_path: str | None) -> int:
     """Phase 7: what the anti-bypass layer knows (read-only; safe any time)."""
     from app.config.settings import app_dir
@@ -120,9 +132,7 @@ def cmd_security(db_path: str | None) -> int:
             print("  usage floor        : none recorded yet")
 
         wd = WatchdogScheduler()
-        installed = wd.is_installed()
-        print(f"  watchdog task      : "
-              f"{'installed' if installed else 'not installed' if installed is not None else 'unavailable (non-Windows)'}"
+        print(f"  watchdog task      : {watchdog_status(wd.is_installed())}"
               f"{' (enabled in settings)' if settings.strict_watchdog else ''}")
 
         regressed = floor.check_clock_regression()

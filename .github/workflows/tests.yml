@@ -10,6 +10,31 @@ permissions:
   contents: read
 
 jobs:
+  # Cheap, fast, and it runs before the suites so a broken file fails in
+  # seconds instead of after a Qt install. `compileall` is the gate
+  # docs/TESTING.md has promised since Phase 8; the ruff selection is the
+  # subset that finds real defects (syntax errors, undefined names, broken
+  # comparisons) rather than style opinions, so it starts green and stays a
+  # signal instead of noise.
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Byte-compile every module
+        run: python -m compileall -q app tests
+
+      - name: Undefined names and syntax errors
+        run: |
+          pip install -r requirements-dev.txt
+          ruff check --no-cache --select E9,F63,F7,F82 .
+
   pytest:
     strategy:
       fail-fast: false

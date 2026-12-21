@@ -1,0 +1,8 @@
+# Development-only tools. Not needed to run the app, only to check it:
+# `pip install -r requirements-dev.txt` then `ruff check --select E9,F63,F7,F82 .`
+#
+# The selection is deliberately the defect-finding subset (syntax errors,
+# undefined names, broken comparisons). The full default rule set reports
+# dozens of unused imports in tests, which is noise in a gate: a gate that
+# cries wolf gets ignored. Widen it here once the backlog is cleared.
+ruff==0.17.8

@@ -41,7 +41,7 @@ py -3.12 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 python -m app.main --gui          # the desktop app: tray + dashboard
-pytest -q                         # 597 tests, ~30 s, any OS
+pytest -q                         # the whole suite, any OS
 ```
 
 `setup.bat` flags: `--fresh` rebuilds the venv, `--build` also installs the
@@ -199,7 +199,7 @@ time-manager/
 │   ├── ui/               # Qt-free viewmodel + PySide6 widgets
 │   └── testing/          # Fakes used by the simulator and the tests
 ├── browser-extension/    # Manifest V3 extension (Chrome/Edge)
-├── tests/                # pytest suite (597 tests)
+├── tests/                # pytest suite
 ├── docs/                 # Architecture, protocol, guides, phase records
 ├── packaging/            # PyInstaller entry scripts (console + tray)
 ├── installer/            # Optional Inno Setup script

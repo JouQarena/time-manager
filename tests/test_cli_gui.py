@@ -256,3 +256,16 @@ def test_gui_source_has_no_hardcoded_localhost_client_calls():
         # dialled the loopback socket would double-count and race the bridge.
         assert "import websockets" not in text, f"{path} must not open its own link"
         assert "ws://" not in text, f"{path} must not hardcode a socket URL"
+
+
+def test_watchdog_status_covers_all_three_states():
+    """`is_installed()` answers True / False / None; each gets its own words.
+
+    This used to be a nested ternary in cmd_security, which was correct but
+    unreadable, and unreadable is how the wrong branch ships.
+    """
+    from app.main import watchdog_status
+
+    assert watchdog_status(True) == "installed"
+    assert watchdog_status(False) == "not installed"
+    assert watchdog_status(None) == "unavailable (non-Windows)"
