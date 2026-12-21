@@ -1228,6 +1228,12 @@ def test_both_themes_render_every_screen(qapp, tmp_path):
         for path in written:
             image = QImage(str(path))
             assert not image.isNull(), path
+            # A sanity guard that the screen is a screen and not a sliver. What
+            # the study editor must actually show - three website chips with
+            # their whole words, none elided - is asserted on the live dialog in
+            # test_the_session_editor_is_never_rendered_narrower_than_its_chips,
+            # because a raw pixel count is not the property we care about and it
+            # moves with the platform's fonts.
             assert image.width() > 400 and image.height() > 300, path
             # A blank render is one flat colour, so count pixels that differ
             # from the screen's own background rather than shades: the shade
@@ -1492,8 +1498,12 @@ def test_the_session_editor_is_never_rendered_narrower_than_its_chips(qapp):
     was resized from `sizeHint()` before it was shown, and that hint came back
     narrower than the dialog's own layout minimum, so the three website chips
     were squeezed into it. A window manager cannot be asked to honour a minimum
-    it was never told about before the window existed.
+    it was never told about before the window existed. The dialog also sets a
+    floor of its own, because the platform's natural hint for this form is not
+    a promise: Windows' was 349.
     """
+    from PySide6.QtGui import QFont, QFontMetrics
+
     from app.core.study.models import StudySession
     from app.ui.qt.app import _size_to_content
     from app.ui.qt.session_editor import SessionEditDialog
@@ -1511,10 +1521,20 @@ def test_the_session_editor_is_never_rendered_narrower_than_its_chips(qapp):
     needed = dialog.minimumSizeHint().width()
     chips = dialog.website_policy.minimumSizeHint().width()
     assert needed >= chips                # the chips' own widths are in here
-    assert needed >= 400, needed          # and they do not fit in a narrow dialog
-    dialog.resize(349, 400)               # what Windows ended up with
+    dialog.resize(349, 447)               # what Windows ended up with
     _size_to_content(dialog, qapp)
     assert dialog.width() >= needed
+    # The property that matters: every chip is at least as wide as its own
+    # bold words plus the stylesheet's padding, so none of them is elided.
+    for button in dialog.website_policy._buttons:
+        bold = QFont(button.font())
+        bold.setBold(True)
+        need = QFontMetrics(bold).horizontalAdvance(button.text()) + 22
+        assert button.width() >= need, (button.text(), button.width(), need)
+    # And the floor the dialog sets for itself, whatever the platform's fonts
+    # say: the note stays a paragraph and the chips keep their room.
+    assert dialog.minimumWidth() >= 520
+    assert dialog.width() >= 520
     dialog.close()
 
 

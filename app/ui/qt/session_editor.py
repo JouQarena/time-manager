@@ -158,6 +158,12 @@ class SessionEditDialog(QDialog):
         outer.addWidget(self.buttons)
 
         self.retranslate()
+        # A floor the platform's font metrics cannot move: three chips in one
+        # row plus a long wrapped note need the room, and below this the note
+        # collapses into a column of words and the chips crowd each other.
+        # Windows' own hint for this dialog came back at 349px and rendered
+        # there, against 592 here, so the natural size alone is not a promise.
+        self.setMinimumWidth(max(520, self.minimumSizeHint().width()))
 
     # ------------------------------------------------------------------ words
     def _policy_changed(self) -> None:

@@ -123,7 +123,9 @@ def _size_to_content(widget, app) -> None:
     """
     widget.adjustSize()
     hint = widget.sizeHint()
-    minimum = widget.minimumSizeHint()
+    # Both kinds of minimum: the layout's own (the chips' widths live there)
+    # and any floor the widget sets for itself.
+    minimum = widget.minimumSizeHint().expandedTo(widget.minimumSize())
     width = max(hint.width(), minimum.width())
     height = max(hint.height(), minimum.height())
     screen = widget.screen() or app.primaryScreen()
