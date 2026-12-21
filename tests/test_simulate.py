@@ -133,7 +133,7 @@ def test_audit_trail_is_compact_and_complete(sim):
         "CLOSE_APP", "PREVENT_LAUNCH", "BLOCK_WEBSITE", "NOTIFY_ONLY"
     }
     assert {r["outcome"] for r in rows} <= {
-        "EXECUTED", "SKIPPED", "DEFERRED", "FAILED", "PROTECTED"
+        "EXECUTED", "IN_PROGRESS", "SKIPPED", "DEFERRED", "FAILED", "PROTECTED"
     }
 
 

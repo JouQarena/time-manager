@@ -239,6 +239,7 @@ EN: dict[str, str] = {
     "audit.notify": "Notified",
     # What the engine recorded, in words: the codes stay in the database.
     "outcome.executed": "Done",
+    "outcome.in_progress": "In progress",
     "outcome.failed": "Failed",
     "outcome.skipped": "Skipped",
     "outcome.deferred": "Deferred",
@@ -813,6 +814,7 @@ AR: dict[str, str] = {
     "audit.warn": "تحذير",
     "audit.notify": "إشعار",
     "outcome.executed": "تم",
+    "outcome.in_progress": "جارٍ التنفيذ",
     "outcome.failed": "فشل",
     "outcome.skipped": "تم التخطي",
     "outcome.deferred": "مؤجّل",

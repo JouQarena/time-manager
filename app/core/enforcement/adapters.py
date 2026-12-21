@@ -56,7 +56,7 @@ class EnforcementRecord:
     rule_id: int
     rule_name: str
     action: str
-    outcome: str  # EXECUTED|SKIPPED|DEFERRED|PROTECTED|FAILED
+    outcome: str  # EXECUTED|IN_PROGRESS|SKIPPED|DEFERRED|PROTECTED|FAILED
     detail: str
 
 
@@ -196,9 +196,13 @@ class EnforcementExecutor:
                 records.append(self._log(rule, day, action, "EXECUTED",
                                          kill.detail() or "no candidates"))
             else:
+                # Nothing was executed on this tick: a close is already in
+                # flight. Logging EXECUTED here inflated the count the audit
+                # trail uses to answer "how often did it actually close
+                # something".
                 records.append(self._log_once(
-                    rule, day, action, "EXECUTED",
-                    f"{kill.detail()}; already being closed (grace period running)",
+                    rule, day, action, "IN_PROGRESS",
+                    f"{kill.detail()}; close already in flight (grace period running)",
                 ))
             self._notify_once(
                 f"{rule.id}:enforced", f"{rule.name}: limit reached",

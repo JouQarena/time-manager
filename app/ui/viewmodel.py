@@ -623,6 +623,7 @@ AUDIT_ACTION_KEYS = {
 #: FAILED, ...); a person reads a word.
 AUDIT_OUTCOME_KEYS = {
     "EXECUTED": "outcome.executed",
+    "IN_PROGRESS": "outcome.in_progress",
     "FAILED": "outcome.failed",
     "SKIPPED": "outcome.skipped",
     "DEFERRED": "outcome.deferred",

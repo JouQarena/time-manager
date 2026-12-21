@@ -86,8 +86,14 @@ def test_repeated_close_requests_do_not_duplicate_the_row(env):
                         source.snapshot(), DAY)
     rows = db.list_enforcement(DAY)
     assert controller.requests[0] == pid
-    assert len([r for r in rows if r["outcome"] == "EXECUTED"]) == 2
-    # one "started closing" + one "already being closed" — then silence
+    # One close was actually requested; the later ticks only reported that it
+    # was already in flight, which is not an execution and must not be counted
+    # as one.
+    assert len([r for r in rows if r["outcome"] == "EXECUTED"]) == 1
+    in_flight = [r for r in rows if r["outcome"] == "IN_PROGRESS"]
+    assert len(in_flight) == 1
+    assert "already in flight" in in_flight[0]["detail"]
+    # ...then silence: the same state is not re-logged every tick.
 
 
 def test_close_again_after_relaunch(env):
