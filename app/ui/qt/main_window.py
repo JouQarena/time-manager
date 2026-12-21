@@ -603,7 +603,9 @@ class MainWindow(QMainWindow):
         try:
             from PySide6.QtCore import QUrl
 
-            if Path(path).suffix.lower() == ".wav":
+            from app.core.study.sounds import sound_backend
+
+            if sound_backend(path) == "effect":
                 from PySide6.QtMultimedia import QSoundEffect
 
                 effect = QSoundEffect()

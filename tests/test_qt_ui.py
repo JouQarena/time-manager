@@ -1414,3 +1414,57 @@ def test_session_editor_saves_and_shows_refusals(qapp, tmp_path):
         "allowed_apps": ["TimeManagerTray.exe", "SumatraPDF.exe"],
     }
     dialog.close()
+
+
+def test_the_sound_picker_accepts_video_and_refuses_silence(qapp, tmp_path):
+    """A video is a valid source; a video with no audio track is refused."""
+    import shutil
+    import subprocess
+
+    from app.i18n import tr
+    from app.ui.qt.sound_probe import audio_problem
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("ffmpeg is needed to build the fixtures")
+    with_audio = tmp_path / "with-audio.mp4"
+    silent = tmp_path / "silent.mp4"
+    subprocess.run(
+        [ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+         "-f", "lavfi", "-i", "color=c=black:s=160x120:d=1", "-shortest",
+         "-c:v", "libx264", "-c:a", "aac", str(with_audio)],
+        check=True,
+    )
+    subprocess.run(
+        [ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+         "color=c=black:s=160x120:d=1", "-c:v", "libx264", "-an", str(silent)],
+        check=True,
+    )
+    assert audio_problem(str(with_audio)) is None
+    assert audio_problem(str(silent)) == "set.study_sound_no_audio"
+    assert audio_problem(str(tmp_path / "missing.mp4"), timeout_ms=800) == (
+        "set.study_sound_unreadable")
+    assert tr("set.study_sound_no_audio", name="x.mp4")
+
+
+def test_a_video_is_imported_as_the_study_sound(tmp_path):
+    import shutil
+    import subprocess
+
+    from app.core.study.sounds import SoundLibrary, sound_backend
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("ffmpeg is needed to build the fixture")
+    source = tmp_path / "clip.mp4"
+    subprocess.run(
+        [ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+         "-c:a", "aac", str(source)],
+        check=True,
+    )
+    library = SoundLibrary(tmp_path / "library")
+    stored, sha = library.import_sound(source)
+    assert stored.is_file() and stored.suffix == ".mp4"
+    assert len(sha) == 64
+    assert sound_backend(stored) == "media"  # never the gapless WAV path
+    assert sound_backend(tmp_path / "rain-loop.wav") == "effect"

@@ -25,8 +25,15 @@ import shutil
 import tempfile
 from pathlib import Path
 
-ALLOWED_EXTENSIONS = (".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".opus")
+AUDIO_EXTENSIONS = (".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".opus")
+#: An ordinary video is an acceptable source: only its audio track is played,
+#: and its picture is never shown. The file is copied whole, because the app
+#: has no audio extractor of its own and a video he moves later must not break
+#: the session sound.
+VIDEO_EXTENSIONS = (".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi")
+ALLOWED_EXTENSIONS = AUDIO_EXTENSIONS + VIDEO_EXTENSIONS
 MAX_SOUND_BYTES = 25 * 1024 * 1024
+MAX_VIDEO_BYTES = 512 * 1024 * 1024
 
 #: Settings key holding a sound he chose himself. "" means "use the built-in".
 SETTING_KEY = "study_sound_path"
@@ -35,6 +42,19 @@ SETTING_KEY = "study_sound_path"
 ENABLED_KEY = "study_sound_enabled"
 #: The built-in sound's file name inside `assets/`.
 BUILTIN_NAME = "rain-loop.wav"
+
+
+def sound_backend(path: str | Path) -> str:
+    """Which player this file goes through: "effect" or "media".
+
+    A WAV plays through QSoundEffect, which repeats the sample buffer in the
+    audio thread with no gap between passes, so the built-in rain's crossfaded
+    loop point stays seamless. Everything else — compressed audio and any video
+    container — goes through QMediaPlayer, whose looping can leave a short gap
+    at the loop point on some formats; that is the honest trade for playing a
+    file Qt's effect player cannot take at all.
+    """
+    return "effect" if str(path).lower().endswith(".wav") else "media"
 
 
 def builtin_sound_path() -> Path:
@@ -51,17 +71,22 @@ class SoundLibrary:
         self.root = Path(root).expanduser()
 
     def import_sound(self, source: str | Path) -> tuple[Path, str]:
-        """Copy an audio file in; returns (stored path, sha256)."""
+        """Copy an audio or video file in; returns (stored path, sha256)."""
         src = Path(source).expanduser().resolve(strict=True)
         if not src.is_file() or src.suffix.lower() not in ALLOWED_EXTENSIONS:
             raise ValueError(
-                "Choose an audio file (mp3, wav, ogg, flac, m4a, aac, opus)."
+                "Choose an audio or video file (mp3, wav, ogg, flac, m4a, aac, "
+                "opus, mp4, m4v, mov, mkv, webm, avi)."
             )
         size = src.stat().st_size
         if size == 0:
-            raise ValueError("That audio file is empty.")
-        if size > MAX_SOUND_BYTES:
-            raise ValueError("That audio file is larger than 25 MB.")
+            raise ValueError("That file is empty.")
+        limit = (MAX_VIDEO_BYTES if src.suffix.lower() in VIDEO_EXTENSIONS
+                 else MAX_SOUND_BYTES)
+        if size > limit:
+            raise ValueError(
+                f"That file is larger than {limit // (1024 * 1024)} MB."
+            )
 
         digest = hashlib.sha256()
         with src.open("rb") as stream:

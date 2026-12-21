@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pathlib import Path
+
 from app.config.settings import save_settings
 from app.core.study.pomodoro import PRESETS
 from app.i18n import current_language, tr
@@ -459,9 +461,19 @@ class SettingsDialog(QDialog):
         """Pick the study sound once; it is copied into the private library."""
         path, _ = QFileDialog.getOpenFileName(
             self, tr("set.study_sound_choose"), "",
-            "Audio (*.mp3 *.wav *.ogg *.oga *.flac *.m4a *.aac *.opus)",
+            tr("set.study_sound_filter"),
         )
         if not path:
+            return
+        # A video is fine as long as it carries an audio track: the app plays
+        # the sound and never shows the picture. A silent file is refused here,
+        # with a reason, instead of playing nothing for a whole session.
+        from app.ui.qt.sound_probe import audio_problem
+
+        problem = audio_problem(path)
+        if problem is not None:
+            QMessageBox.warning(self, tr("set.group_study_sound"),
+                                tr(problem, name=Path(path).name))
             return
         try:
             stored = self.service.import_study_sound(path)
