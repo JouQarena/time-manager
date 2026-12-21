@@ -148,6 +148,9 @@ def machine(db, clock, notifier=None, controller=None):
         policy=AllowlistPolicy(self_pid=999),
         closer=ProcessCloser(controller or FakeController(), graceful_timeout=6.0),
         notifier=notifier,
+        # These tests cover the closing path, which study sessions no longer
+        # use by default (they cover the app instead); see the block tests.
+        block_instead_of_close=False,
     )
 
 

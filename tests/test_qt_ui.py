@@ -1326,3 +1326,52 @@ def test_sessions_ring_shows_the_wait_and_forwards_continue(qapp):
     assert page.ring._name == tr("study.interval_break_name")
     assert page.ring.remaining == 240 and page.ring.length == 300
     page.close()
+
+
+def test_block_surface_covers_with_the_sessions_words(qapp):
+    from app.i18n import tr
+    from app.ui.qt.block_surface import BlockSurface
+
+    surface = BlockSurface()
+    surface.show_target({
+        "pid": 10, "exe": "discord.exe", "subject": "منطق",
+        "remaining_seconds": 3000, "interval_remaining_seconds": 900,
+    })
+    assert surface.isVisible()
+    assert tr("study.block_title") == surface.title.text()
+    assert surface.subject_label.text() == "منطق"
+    assert "50m" in surface.line.text()
+    assert "15m" in surface.interval.text()
+    assert "discord.exe" in surface.reason.text()
+    assert surface.button.text() == tr("study.block_return")
+    image = surface.grab().toImage()
+    assert not image.isNull() and image.width() > 100
+    pressed: list[bool] = []
+    surface.return_requested.connect(lambda: pressed.append(True))
+    surface.button.click()
+    assert pressed == [True]
+    surface.hide()
+    assert not surface.isVisible()
+
+
+def test_block_surface_never_prints_lines_over_each_other(qapp):
+    """Long subjects and long exe names wrap instead of colliding."""
+    from app.ui.qt.block_surface import BlockSurface
+
+    surface = BlockSurface()
+    surface.show_target({
+        "pid": 10,
+        "exe": "Microsoft.MinecraftUWP.AppX.very-long-executable-name.exe",
+        "subject": "فلسفة عامة · الوحدة الثالثة: نظرية المعرفة عند كانط وهيجل",
+        "remaining_seconds": 5040,
+        "interval_remaining_seconds": 1500,
+    })
+    qapp.processEvents()
+    for widget in (surface.title, surface.subject_label, surface.line,
+                   surface.interval, surface.reason, surface.release):
+        width = widget.width()
+        assert width > 0
+        # The label was given at least the height its wrapped text needs, so
+        # the next line starts below it instead of through it.
+        assert widget.height() >= widget.heightForWidth(width)
+    surface.hide()

@@ -110,13 +110,15 @@ def db(tmp_path):
     d.close()
 
 
-def machine(db, clock, notifier=None, controller=None, away_seconds=None):
+def machine(db, clock, notifier=None, controller=None, away_seconds=None,
+            block=False):
     return StudySessionMachine(
         db, clock,
         policy=AllowlistPolicy(self_pid=999),
         closer=ProcessCloser(controller or FakeController(), graceful_timeout=6.0),
         notifier=notifier,
         away_pause_seconds=away_seconds,
+        block_instead_of_close=block,
     )
 
 

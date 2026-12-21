@@ -160,6 +160,8 @@ class Snapshot:
     study_active: dict | None = None
     study_next: dict | None = None
     study_count: int = 0
+    #: The app a running session is covering right now, if any.
+    study_block: dict | None = None
     #: Per-sitting focus totals, keyed "date|start|subject|name". Absent means
     #: the sitting has no recorded estimate yet, which is not the same as zero.
     study_activity: dict[str, dict] = field(default_factory=dict)
@@ -232,6 +234,7 @@ class Snapshot:
                 "sessions": list(self.study_sessions),
                 "active": dict(self.study_active) if self.study_active else None,
                 "next": dict(self.study_next) if self.study_next else None,
+                "block": dict(self.study_block) if self.study_block else None,
                 "activity": {key: dict(value) for key, value in self.study_activity.items()},
             },
             "storage": {"db_path": self.db_path, "profile_dir": self.profile_dir},
@@ -908,6 +911,13 @@ class AgentService:
         if self.db is not None:
             self.db.set_setting(STUDY_SOUND_ENABLED_KEY, False)
 
+    def study_block(self) -> dict | None:
+        """The app a running session is covering, or None."""
+        if self.study is None:
+            return None
+        target = self.study.blocked()
+        return target.to_dict() if target is not None else None
+
     def resume_study_break(self) -> bool:
         """He pressed continue after a break. Work starts full, from where he was."""
         if self.study is None:
@@ -1070,6 +1080,11 @@ class AgentService:
                 snap.study_activity = self.db.list_study_activity()
             except Exception:  # noqa: BLE001 - a broken plan must not hide status
                 log.debug("Could not read the study sessions.", exc_info=True)
+
+            try:
+                snap.study_block = self.study_block()
+            except Exception:  # noqa: BLE001 - the status surface must survive
+                log.debug("Could not read the study block.", exc_info=True)
 
             snap.security = self._security_section(day)
         return snap

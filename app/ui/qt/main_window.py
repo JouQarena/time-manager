@@ -342,6 +342,7 @@ class MainWindow(QMainWindow):
         self._study_window = None
         self._study_probe = StudyActivityProbe()
         self._study_player = None
+        self._block_surface = None
         self._study_audio = None
         self.service.set_study_probe(self._study_probe)
 
@@ -482,6 +483,39 @@ class MainWindow(QMainWindow):
         else:
             self._start_study_sound()
 
+    # ------------------------------------------------- study block surface
+    def _sync_study_block(self) -> None:
+        """Cover a disallowed app while a session runs, and only then.
+
+        The decision is the machine's (it knows the allow-list, the interval
+        and who is protected); this only paints it and puts focus back where
+        he should be. Nothing is killed.
+        """
+        target = self.service.study_block()
+        if not isinstance(target, dict):
+            if self._block_surface is not None:
+                self._block_surface.hide()
+            return
+        if self._block_surface is None:
+            from app.ui.qt.block_surface import BlockSurface
+
+            self._block_surface = BlockSurface()
+            self._block_surface.return_requested.connect(self._back_to_studying)
+        self._block_surface.show_target(target)
+        self._back_to_studying()
+
+    def _back_to_studying(self) -> None:
+        """Put the reader (or this window) in front, so the block holds."""
+        window = self._study_window
+        if window is not None:
+            window.showNormal()
+            window.raise_()
+            window.activateWindow()
+            return
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
     def _open_study_reader(self, active: dict) -> None:
         from app.core.study.models import StudySession
 
@@ -573,6 +607,7 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 - no audio device must not stop a session
             log.warning("Could not play the study sound.", exc_info=True)
             self._study_player = None
+        self._block_surface = None
 
     def _stop_study_sound(self) -> None:
         if self._study_player is not None:
@@ -581,6 +616,7 @@ class MainWindow(QMainWindow):
             except Exception:  # noqa: BLE001
                 log.debug("Could not stop the study sound.", exc_info=True)
             self._study_player = None
+        self._block_surface = None
 
     # -------------------------------------------------------- study sessions
     def _import_study_plan(self) -> None:
@@ -787,6 +823,8 @@ class MainWindow(QMainWindow):
         self.theme_button.setToolTip(tr("set.group_appearance"))
         self.reports.retranslate()
         self.sessions.retranslate()
+        if self._block_surface is not None:
+            self._block_surface.retranslate()
 
         if self._empty is not None:
             self._empty.set_texts(tr("mw.empty"), tr("mw.empty_action"))
@@ -847,6 +885,7 @@ class MainWindow(QMainWindow):
         elif self.pages.currentWidget() is self.sessions:
             self.sessions.refresh(snapshot, self.service.clock.local_now())
         self._sync_study(snapshot)
+        self._sync_study_block()
         if self.tray is not None:
             self.tray.update_status(snapshot)
 

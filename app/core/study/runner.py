@@ -51,6 +51,7 @@ from app.core.study.activity import (
     StudyActivityProbe,
     classify,
 )
+from app.core.study.blocker import BlockTarget, blocked_target
 from app.core.study.models import StudyPauseState, StudySession
 from app.core.study.policy import AllowlistPolicy
 from app.core.study.pomodoro import IntervalKind, PomodoroConfig, PomodoroInterval, interval_at
@@ -112,6 +113,8 @@ class StudyTick:
     activity: StudyActivity | None = None
     totals: ActivityTotals | None = None
     pomodoro: PomodoroInterval | None = None
+    #: The foreground app being covered right now (None when nothing is).
+    block: BlockTarget | None = None
 
     @property
     def running(self) -> bool:
@@ -243,6 +246,7 @@ class StudySessionMachine:
         presence_seconds: int = 300,
         activity_flush_seconds: int = 15,
         away_pause_seconds: int | None = None,
+        block_instead_of_close: bool = True,
     ) -> None:
         self._db = db
         self._clock = clock
@@ -253,6 +257,12 @@ class StudySessionMachine:
         self._presence = max(30, int(presence_seconds))
         self._flush_every = max(1, int(activity_flush_seconds))
         self._pause_after = away_pause_seconds  # None = read the setting
+        #: Cover the offending app instead of terminating it. He asked for
+        #: preventing rather than killing; closing stays available for the
+        #: weekly rules, which this machine does not touch.
+        self._block_instead_of_close = bool(block_instead_of_close)
+        self._blocked_key: str | None = None
+        self._block: BlockTarget | None = None
         self._phase: SessionPhase | None = None  # None = nothing observed yet
         self._key: str | None = None
         self._totals = ActivityTotals()
@@ -351,6 +361,7 @@ class StudySessionMachine:
             self._away_seconds = 0.0
             self._last_interval = None
             self._waiting_announced = False
+            self._note_block(None)
             self._last_tick_mono = self._clock.mono()
             return StudyTick(phase=SessionPhase.IDLE, ended_now=ended_now)
 
@@ -421,12 +432,15 @@ class StudySessionMachine:
                     self._pause(active, now)
                     pause_started = True
                     self._away_seconds = 0.0
+                    # Report the sitting as paused from this tick on, with the
+                    # time it just stopped at.
+                    active = active_session(self.sessions(), now, self.states()) or active
             else:
                 self._away_seconds = 0.0
 
         if active.waiting:
             phase = SessionPhase.WAITING
-        elif active.paused:
+        elif active.paused or pause_started:
             phase = SessionPhase.PAUSED
         else:
             phase = SessionPhase.ACTIVE
@@ -441,19 +455,33 @@ class StudySessionMachine:
         # --- the allow-list -------------------------------------------------
         to_close: tuple[ProcessInfo, ...] = ()
         protected: tuple[tuple[ProcessInfo, str], ...] = ()
+        block: BlockTarget | None = None
         if phase is SessionPhase.ACTIVE and (interval is None or interval.is_work):
             decision = self._policy.decide(
                 snapshot, allowed_apps=active.session.allowed_apps
             )
-            to_close = decision.to_close
             protected = decision.protected
-            if self._closer is not None and decision.pids_to_close:
-                self._closer.request(0, active.session.subject,
-                                     decision.pids_to_close, now_mono)
+            if self._block_instead_of_close:
+                block = blocked_target(
+                    snapshot, decision,
+                    subject=active.session.subject,
+                    remaining_seconds=active.remaining_seconds,
+                    interval_remaining_seconds=(
+                        interval.remaining_seconds if interval is not None else None
+                    ),
+                )
+                self._note_block(block)
+            else:
+                to_close = decision.to_close
+                if self._closer is not None and decision.pids_to_close:
+                    self._closer.request(0, active.session.subject,
+                                         decision.pids_to_close, now_mono)
         else:
-            # Paused, waiting, or on a break: nothing is closed while he is
-            # away from the session, and anything in flight is cancelled.
+            # Paused, waiting, or on a break: nothing is closed and nothing is
+            # covered while he is away from the session, and anything in
+            # flight is cancelled.
             self._cancel_pending()
+            self._note_block(None)
         closed = self._poll_closer()
 
         if interval is not None:
@@ -476,6 +504,7 @@ class StudySessionMachine:
             activity=activity,
             totals=self._totals,
             pomodoro=interval,
+            block=block,
         )
 
     # --------------------------------------------------------------- helpers
@@ -643,6 +672,27 @@ class StudySessionMachine:
         from app.ui.viewmodel import format_duration
 
         return format_duration(seconds)
+
+    # -------------------------------------------------------------- blocking
+    def blocked(self) -> BlockTarget | None:
+        """The app being covered right now, as the last tick decided."""
+        return self._block
+
+    def _note_block(self, block: BlockTarget | None) -> None:
+        """Audit what was covered, and when the cover came off."""
+        key = block.key if block is not None else None
+        if key == self._blocked_key:
+            self._block = block
+            return
+        if block is not None:
+            self._audit("STUDY_BLOCK_SHOWN", "info",
+                        f"{block.exe} pid={block.pid} covered, "
+                        f"{block.remaining_seconds}s left in {block.subject}")
+        elif self._blocked_key is not None:
+            self._audit("STUDY_BLOCK_CLEARED", "info",
+                        f"{self._blocked_key} released")
+        self._blocked_key = key
+        self._block = block
 
     # --------------------------------------------------------------- closing
     def _poll_closer(self) -> list[int]:
