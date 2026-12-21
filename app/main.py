@@ -372,6 +372,63 @@ def cmd_status_json(db_path: str | None, *, include_history: bool = True) -> int
     return 0
 
 
+def cmd_font_selftest() -> int:
+    """Prove *this* build carries the bundled typefaces and their licences.
+
+    The font row is a promise that the face he picks exists in the copy he
+    runs, not only in the source tree. This checks the files, the licence
+    beside each one, and that Qt can actually register every family.
+    """
+    import os
+
+    from app.resources import bundle_dir
+    from app.ui.qt.fonts import FONTS, fonts_dir
+
+    if not os.environ.get("DISPLAY") and os.name != "nt":
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        from PySide6.QtGui import QFontDatabase
+        from PySide6.QtWidgets import QApplication
+    except Exception as exc:  # noqa: BLE001 - the whole point is to report it
+        print(f"typefaces unavailable: {exc}")
+        return 1
+    app = QApplication.instance() or QApplication([])
+    root = fonts_dir()
+    print(f"typefaces: {root} (bundle {bundle_dir()})")
+    if not root.is_dir():
+        print("typefaces missing from this build")
+        return 1
+
+    failures = 0
+    for key, label, files in FONTS:
+        if not files:
+            continue
+        licence = root / "licenses" / f"OFL-{key.replace('_', '')}.txt"
+        missing = [name for name in files if not (root / name).is_file()]
+        if missing:
+            print(f"{label}: MISSING {', '.join(missing)}")
+            failures += 1
+            continue
+        if not licence.is_file():
+            print(f"{label}: MISSING its licence ({licence.name})")
+            failures += 1
+            continue
+        font_id = QFontDatabase.addApplicationFont(str(root / files[0]))
+        families = QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
+        if not families:
+            print(f"{label}: present but Qt could not register it")
+            failures += 1
+            continue
+        print(f"{label}: {len(files)} file(s), licence {licence.name}, "
+              f"registered as {families[0]}")
+    app.processEvents()
+    if failures:
+        print(f"{failures} typeface(s) unusable in this build")
+        return 1
+    print("typefaces ok")
+    return 0
+
+
 def cmd_reader_selftest() -> int:
     """Prove the study reader works in *this* build.
 
@@ -549,6 +606,8 @@ def main(argv: list[str] | None = None) -> int:
                        help="end-to-end browser-link test over a real WebSocket")
     group.add_argument("--reader-selftest", action="store_true",
                        help="check that this build can open the study reader")
+    group.add_argument("--font-selftest", action="store_true",
+                       help="check that this build carries the bundled typefaces")
     group.add_argument("--detector-selftest", action="store_true",
                        help="end-to-end game-detector (LoL) fail-safe test")
     group.add_argument("--gui", action="store_true",
@@ -584,6 +643,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_ipc_selftest()
         if args.reader_selftest:
             return cmd_reader_selftest()
+        if args.font_selftest:
+            return cmd_font_selftest()
         if args.detector_selftest:
             return cmd_detector_selftest()
         if args.gui:

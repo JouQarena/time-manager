@@ -1468,3 +1468,24 @@ def test_a_video_is_imported_as_the_study_sound(tmp_path):
     assert len(sha) == 64
     assert sound_backend(stored) == "media"  # never the gapless WAV path
     assert sound_backend(tmp_path / "rain-loop.wav") == "effect"
+
+
+def test_the_bundled_typefaces_are_all_usable(qapp):
+    """Every offered face exists, carries its licence, and Qt registers it."""
+    from PySide6.QtGui import QFontDatabase
+
+    from app.ui.qt.fonts import FONTS, fonts_dir
+
+    root = fonts_dir()
+    assert root.is_dir()
+    for key, label, files in FONTS:
+        if not files:
+            continue  # the app's own default: nothing bundled
+        licence = root / "licenses" / f"OFL-{key.replace('_', '')}.txt"
+        assert licence.is_file(), f"{label} ships without its licence"
+        assert "SIL OPEN FONT LICENSE" in licence.read_text(encoding="utf-8")
+        for name in files:
+            assert (root / name).is_file(), f"{label}: {name} is missing"
+        font_id = QFontDatabase.addApplicationFont(str(root / files[0]))
+        assert font_id >= 0
+        assert QFontDatabase.applicationFontFamilies(font_id)
