@@ -1119,7 +1119,7 @@ def test_appearance_switch_repaints_and_persists(qapp, window, service):
     from app.config.settings import config_path, load_settings
     from app.ui.qt.appearance import appearance_manager, apply_theme_for
 
-    assert window.theme_button.text() == "Deep navy"    # the stored default
+    assert window.theme_button.text() == "Windows dark"  # the stored default
     assert set(window._theme_actions) == {"airy", "navy", "fluent"}
 
     apply_theme_for(service, "airy")

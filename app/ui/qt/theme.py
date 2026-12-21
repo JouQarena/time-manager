@@ -113,33 +113,39 @@ THEMES: dict[str, Tokens] = {
         border_width=1,
     ),
     "navy": Tokens(
+        # The dark theme is Windows dark, not a themed dark: neutral greys from
+        # the Windows 11 dark scale for every surface, and the violet only where
+        # it means something (selection, focus, the active state, a primary
+        # button). It used to be indigo throughout - #0E1220 page, #171C2C
+        # cards, hue 224 at 30% saturation - which is what made the whole app
+        # read purple instead of dark.
         name="navy",
         dark=True,
-        bg="#0E1220",
-        surface="#171C2C",
-        surface_alt="#1F2536",
-        line="#2A3247",
-        text="#EDF0F7",
-        text_dim="#98A2B8",
-        accent="#5B8CFF",
-        accent_hover="#4E7EF0",
-        accent_text="#0E1220",
-        input_bg="#10152A",
-        track="#232A3D",
-        scrollbar="#2F3A52",
-        banner_bg="#2A2410",
+        bg="#202020",          # Windows 11 dark window
+        surface="#272727",     # cards and panels
+        surface_alt="#2E2E2E", # chips, the security banner, the tour bubble
+        line="#3A3A3A",
+        text="#FFFFFF",
+        text_dim="#C5C5C5",
+        accent="#6F5CE8",      # violet, kept for selection/focus/active only
+        accent_hover="#5E4CD0",
+        accent_text="#FFFFFF",
+        input_bg="#2B2B2B",
+        track="#3A3A3A",
+        scrollbar="#4D4D4D",
+        banner_bg="#332B12",
         banner_line="#5A4A1E",
         banner_text="#F5D98A",
-        danger="#C0303A",
-        danger_hover="#A82830",
+        danger="#D13438",      # Windows dark red
+        danger_hover="#B02B2F",
         danger_text="#FFFFFF",
-        ok="#349E63",
-        warn="#CC7900",
-        bad="#E06565",
-        info="#7A87D1",
-        muted="#98A2B8",
-        control_radius=10,
-        card_radius=10,
+        ok="#6CCB5F",
+        warn="#E9B949",
+        bad="#FF8A94",
+        info="#7FC4E8",
+        muted="#A0A0A0",
+        control_radius=6,
+        card_radius=8,
         border_width=1,
     ),
     "fluent": Tokens(
@@ -341,12 +347,23 @@ QProgressBar {{
 QProgressBar::chunk {{ background: {t.info}; border-radius: {max(1, control // 4)}px; }}
 {chunk_rules}
 
+/* A button is neutral unless it is *the* action of the screen. Every button
+   used to be accent-filled, which is how a colour stops being an accent and
+   becomes the theme: a row of edit/delete/copy/close buttons all in violet.
+   `#Primary` marks the one action a screen exists for (Save, New rule,
+   Import), and that is the only filled button left. */
 QPushButton {{
-    background: {t.accent}; color: {t.accent_text}; border: 0;
+    background: {t.surface_alt}; color: {t.text};
+    border: {border}px solid {t.line};
     border-radius: {control}px; padding: 7px 14px; font-size: 12.5px;
 }}
-QPushButton:hover {{ background: {t.accent_hover}; }}
+QPushButton:hover {{ background: {t.line}; }}
 QPushButton:disabled {{ background: {t.track}; color: {t.text_dim}; }}
+QPushButton#Primary {{
+    background: {t.accent}; color: {t.accent_text}; border: 0;
+}}
+QPushButton#Primary:hover {{ background: {t.accent_hover}; }}
+QPushButton#Primary:disabled {{ background: {t.track}; color: {t.text_dim}; }}
 QPushButton#Ghost {{
     background: transparent; border: {border}px solid {t.line}; color: {t.text};
 }}
