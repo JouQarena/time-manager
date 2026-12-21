@@ -110,6 +110,32 @@ def run_gui(db_path: str | None = None, *, notifier_out: list | None = None) -> 
 
 
 # --------------------------------------------------------------------- capture
+def _size_to_content(widget, app) -> None:
+    """Size a dialog to its own content, after it exists, within the screen.
+
+    A dialog resized from `sizeHint()` *before* `show()` is sized from a hint
+    taken while the widget had no width context. On Windows the study editor's
+    hint came back narrower than its own layout minimum, so the window was laid
+    out at 349px against 592 here and the three website chips were squeezed into
+    it. Sizing after `show()`, and never below `minimumSizeHint()` (which is
+    where the chips' own widths live), keeps every word readable; the clamp to
+    the screen is what a window manager does with an oversized window anyway.
+    """
+    widget.adjustSize()
+    hint = widget.sizeHint()
+    minimum = widget.minimumSizeHint()
+    width = max(hint.width(), minimum.width())
+    height = max(hint.height(), minimum.height())
+    screen = widget.screen() or app.primaryScreen()
+    if screen is not None:
+        available = screen.availableGeometry()
+        width = min(width, max(320, available.width() - 40))
+        height = min(height, max(240, available.height() - 40))
+    # The minimum wins over the screen: a window squeezed below its own layout
+    # minimum hides its words, which is the defect this replaced.
+    widget.resize(max(width, minimum.width()), max(height, minimum.height()))
+
+
 def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
                        *, theme_choice: str | None = None) -> list[Path]:
     """Render dashboard/editor/settings/tray offscreen; returns the file paths.
@@ -217,9 +243,14 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
 
         session_dialog = SessionEditDialog(sittings[0], lambda values: [], window)
         session_dialog.repeat.setCurrentIndex(1)  # weekly: the chips are visible
-        session_dialog.resize(560, session_dialog.sizeHint().height())
         session_dialog.show()
         app.processEvents()
+        # Sized once it exists, from its own layout and its own minimum: the
+        # website chips and the day chips are sized for their words, and a hint
+        # taken before the window existed is not the same thing.
+        _size_to_content(session_dialog, app)
+        app.processEvents()
+        session_dialog.repaint()
         target = out / "session_editor.png"
         session_dialog.grab().save(str(target))
         written.append(target)
@@ -315,8 +346,9 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
 
             session_ar = SessionEditDialog(sittings[0], lambda values: [], window)
             session_ar.repeat.setCurrentIndex(1)
-            session_ar.resize(session_ar.sizeHint())
             session_ar.show()
+            app.processEvents()
+            _size_to_content(session_ar, app)
             app.processEvents()
             session_ar.repaint()
             target = out / "session_editor-ar.png"

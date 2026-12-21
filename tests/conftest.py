@@ -103,6 +103,41 @@ def _watch_profile_writes(request):
         _PROFILE_WRITERS.append(request.node.nodeid)
 
 
+@pytest.fixture(autouse=True)
+def _language_is_restored():
+    """Every test ends in the language it started in.
+
+    The active UI language is process-wide state in `app/i18n.py` (and, once a
+    QApplication exists, the app's layout direction and font). Several tests
+    switch it to Arabic to check that a screen re-labels itself; before this
+    fixture, whichever of them ran left Arabic applied for everything after it
+    in the same process. The suite then passed only in one order, and CI - which
+    runs the whole suite in one process, `test_qt_ui.py` before `test_study_*.py`
+    - failed on tests that assert an English sentence and got the Arabic one.
+
+    Restoring here, for every test in every file, is the fix at the cause: no
+    test has to remember, and no test depends on the order it runs in. Switching
+    through `language_manager()` also puts the app's layout direction and font
+    back, which a bare `set_language` would leave mirrored.
+    """
+    from app import i18n
+
+    before = i18n.current_language()
+    try:
+        yield
+    finally:
+        if i18n.current_language() == before:
+            return
+        from PySide6.QtWidgets import QApplication
+
+        if QApplication.instance() is not None:
+            from app.ui.qt.language import language_manager
+
+            language_manager().apply(before, notify=False)
+        else:
+            i18n.set_language(before)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def real_profile_untouched():
     """Fail the session if any test alters the real profile's config.

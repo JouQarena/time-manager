@@ -675,14 +675,21 @@ class Database:
             if cur.rowcount == 0:
                 raise DatabaseError(f"No study schedule with id={schedule.id}.")
 
-    def delete_study_schedule(self, schedule_id: int, *, keep_history: bool = True) -> int:
+    def delete_study_schedule(self, schedule_id: int, *, keep_history: bool = True,
+                              today: str | None = None) -> int:
         """Delete a schedule; returns how many future sittings went with it.
 
         Sittings that already started (today or earlier) are history and stay,
         unless `keep_history` is False. Their `schedule_id` is nulled by the
         foreign key, so nothing points at a row that no longer exists.
+
+        `today` is the day the caller is acting on; it defaults to the machine's
+        own day. `sync_study_schedule` already takes it as a parameter, and for
+        the same reason: a caller (and a test) must be able to say which day it
+        is instead of inheriting the wall clock, which made this path mean
+        different things at midnight.
         """
-        today = local_day_str(datetime.now().astimezone())
+        today = today or local_day_str(datetime.now().astimezone())
         with self._lock:
             if keep_history:
                 cur = self.conn.execute(

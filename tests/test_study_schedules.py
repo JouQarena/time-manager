@@ -134,14 +134,36 @@ def test_editing_the_rule_rewrites_only_the_future(db):
 
 
 def test_deleting_the_rule_keeps_history(db):
+    """Deleting a rule takes its future sittings, never the ones already run.
+
+    The day is passed in rather than read from the wall clock: the first version
+    of this test asserted five removals and passed on 21 December, then failed
+    from midnight on - the 22nd's sitting is "today" by then, and today's
+    sitting is history that stays. A test that changes meaning at midnight is
+    not a passing test.
+    """
     rule = schedule()
     rule.id = db.add_study_schedule(rule)
     db.sync_study_schedule(rule, today="2026-12-22", horizon_days=14, pdf_path="logic.pdf")
     db.add_study_session(session(date="2026-12-01", start_time="09:00", name="old"))
-    removed = db.delete_study_schedule(rule.id)
+    # The day before the rule starts: all five generated sittings are future.
+    removed = db.delete_study_schedule(rule.id, today="2026-12-21")
     assert removed == 5
     left = [item.date for item in db.list_study_sessions()]
     assert left == ["2026-12-01"]
+    assert db.list_study_schedules() == []
+
+
+def test_deleting_the_rule_on_the_day_keeps_that_days_sitting(db):
+    """On the day itself, that sitting has started: it stays, and only the
+    later ones go with the rule."""
+    rule = schedule()
+    rule.id = db.add_study_schedule(rule)
+    db.sync_study_schedule(rule, today="2026-12-22", horizon_days=14, pdf_path="logic.pdf")
+    removed = db.delete_study_schedule(rule.id, today="2026-12-22")
+    assert removed == 4
+    left = [item.date for item in db.list_study_sessions()]
+    assert left == ["2026-12-22"]
     assert db.list_study_schedules() == []
 
 

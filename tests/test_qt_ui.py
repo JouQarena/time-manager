@@ -451,6 +451,24 @@ def test_render_screenshots_creates_demo_data_when_asked(qapp, tmp_path):
 
 
 def test_grab_is_not_blank_white(qapp, window, service):
+    """The grab is the theme's own window, not a blank white canvas.
+
+    This used to assert that under 2% of the sampled pixels were pure white, as
+    a proxy for "not a blank grab". That proxy measures text, not blankness: the
+    dark theme's body text colour *is* #ffffff (theme token `text`), and how much
+    of it lands exactly on #ffffff depends on the platform's glyph rendering.
+    Measured on this build: 0.49% of the dashboard image is pure white and every
+    one of those pixels sits inside a run of text, touching a non-background
+    neighbour; Windows ClearType clips glyph cores to the full foreground
+    colour, which took the same screen to 2.5% without anything being wrong.
+
+    So assert what the test means, exactly: the window is painted in one of the
+    theme's own surface colours, and that colour is not the text colour. A blank
+    white grab cannot pass this on any platform, and no font rendering can make
+    it fail.
+    """
+    from app.ui.qt import theme
+
     window.refresh()
     image = window.grab().toImage()
     assert not image.isNull()
@@ -458,11 +476,14 @@ def test_grab_is_not_blank_white(qapp, window, service):
                for x in range(0, image.width(), 37)
                for y in range(0, image.height(), 29)]
     assert len(set(samples)) > 5  # a themed dashboard, not a blank canvas
-    # The dark theme, not a blank white grab: a handful of pure-white pixels
-    # can be text anti-aliasing (Windows ClearType clips glyph cores to
-    # #ffffff), but a blank white window is almost entirely white.
-    white_ratio = samples.count("#ffffff") / len(samples)
-    assert white_ratio < 0.02, f"grab is {white_ratio:.0%} white"
+    dominant = max(set(samples), key=samples.count).lower()
+    surfaces = {theme.color("bg").lower(), theme.color("surface").lower(),
+                theme.color("surface_alt").lower()}
+    assert dominant in surfaces, (
+        f"the grab's dominant colour is {dominant}, not a theme surface "
+        f"({sorted(surfaces)}): a blank or half-painted window"
+    )
+    assert dominant != theme.color("text").lower()
 
 
 # ----------------------------------------------------------------- Phase 7
@@ -1460,6 +1481,40 @@ def test_session_editor_saves_and_shows_refusals(qapp, tmp_path):
         "repeat": "once",
         "weekdays": [dialog._session.day.isoweekday()],
     }
+    dialog.close()
+
+
+def test_the_session_editor_is_never_rendered_narrower_than_its_chips(qapp):
+    """The screenshot harness sizes the dialog after it exists, never below its
+    own minimum.
+
+    Windows rendered the Arabic session editor 349px wide against 592 here: it
+    was resized from `sizeHint()` before it was shown, and that hint came back
+    narrower than the dialog's own layout minimum, so the three website chips
+    were squeezed into it. A window manager cannot be asked to honour a minimum
+    it was never told about before the window existed.
+    """
+    from app.core.study.models import StudySession
+    from app.ui.qt.app import _size_to_content
+    from app.ui.qt.session_editor import SessionEditDialog
+
+    dialog = SessionEditDialog(
+        StudySession(
+            date="2026-12-21", start_time="16:00", duration_seconds=3600,
+            subject="منطق", name="منطق · صفحة 1", pdf_path="المنطق.pdf",
+            allowed_domains=("khanacademy.org",), website_policy="allowlist",
+        ),
+        lambda values: [],
+    )
+    dialog.show()
+    qapp.processEvents()
+    needed = dialog.minimumSizeHint().width()
+    chips = dialog.website_policy.minimumSizeHint().width()
+    assert needed >= chips                # the chips' own widths are in here
+    assert needed >= 400, needed          # and they do not fit in a narrow dialog
+    dialog.resize(349, 400)               # what Windows ended up with
+    _size_to_content(dialog, qapp)
+    assert dialog.width() >= needed
     dialog.close()
 
 
