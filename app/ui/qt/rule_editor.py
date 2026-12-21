@@ -38,6 +38,7 @@ from app.core.scheduling.schedule_import import (
 )
 from app.core.types import Action, Mode, RuleType
 from app.i18n import tr
+from app.ui.qt.sizing import available_rect, fit_window_to_screen
 from app.ui.qt.widgets import (ComboBox, SegmentedControl,
                                match_input_height, plain_field)
 
@@ -331,10 +332,9 @@ class RuleDialog(QDialog):
         # the mode chips used to land exactly on the fold at the old fixed
         # 760 px, so the one control the editor exists for was the one you had
         # to scroll to find.
-        screen = self.screen() or QGuiApplication.primaryScreen()
-        available = screen.availableGeometry()
-        self.resize(min(620, available.width() - 32),
-                    min(self.preferred_height(), available.height() - 64))
+        fit_window_to_screen(
+            self, preferred=(620, self.preferred_height()), minimum=(480, 320),
+        )
 
         self._add_window_row()  # one row ready for a window, empty of meaning until ticked
         if rule:
@@ -370,7 +370,7 @@ class RuleDialog(QDialog):
         # that opens with a scrollbar on a screen that had room for the whole
         # form is the bug this pass exists to catch.
         needed = self.preferred_height()
-        room = self.screen().availableGeometry().height() - 64
+        room = (available_rect(self, margins=(32, 64)) or (0, 0))[1]
         if needed > self.height() and room > self.height():
             self.resize(self.width(), min(needed, room))
 

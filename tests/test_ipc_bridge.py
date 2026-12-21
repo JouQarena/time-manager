@@ -316,3 +316,33 @@ def test_status_is_json_safe(env):
     status = bridge.status()
     assert json.dumps(status)  # no unserializable values
     assert status["website_rules"] == 1
+
+
+def test_a_study_sitting_pushes_its_website_list_once(env):
+    """The browser learns the list on change, not on every tick."""
+    import json
+
+    db, clock, tracker, bridge, broadcast = env
+    sent = broadcast.messages
+    state = {
+        "active": True, "subject": "منطق",
+        "allowed_domains": ["khanacademy.org"], "counted_domains": [],
+        "on_break": False, "paused": False, "remaining_seconds": 1200,
+    }
+    bridge.set_study_provider(lambda: state)
+    bridge.on_tick()
+    messages = [json.loads(raw) for raw in sent if '"STUDY_STATE"' in raw]
+    assert len(messages) == 1
+    assert messages[0]["allowed_domains"] == ["khanacademy.org"]
+    assert messages[0]["active"] is True
+
+    # Nothing changed: nothing is pushed.
+    sent.clear()
+    bridge.on_tick()
+    assert [raw for raw in sent if '"STUDY_STATE"' in raw] == []
+
+    # A break releases the list, and that is a change.
+    state["on_break"] = True
+    bridge.on_tick()
+    messages = [json.loads(raw) for raw in sent if '"STUDY_STATE"' in raw]
+    assert messages and messages[0]["on_break"] is True

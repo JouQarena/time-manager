@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from enum import Enum
 from dataclasses import dataclass
 from datetime import date as date_cls
 from datetime import time as time_cls
 
-from app.core.rules.matcher import normalize_executable
+from app.core.rules.matcher import normalize_domain, normalize_executable
 
 MIN_DURATION_SECONDS = 60
 MAX_DURATION_SECONDS = 24 * 3600
@@ -65,6 +66,71 @@ def _normalize_apps(values) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _normalize_domains(values) -> tuple[str, ...]:
+    """Hosts, lowercased and de-duplicated, order kept.
+
+    A study session may name the sites that are allowed (and the subset that
+    counts as studying) exactly the way it names applications. An empty list
+    allows nothing under "Only the allowed websites"; it is not a way to say
+    "no website restriction" - that is the third setting, Open internet.
+    """
+    out: list[str] = []
+    for item in values or ():
+        text = str(item).strip()
+        if not text:
+            continue
+        host = normalize_domain(text)
+        if host not in out:
+            out.append(host)
+    return tuple(out)
+
+
+#: What a sitting does about websites. Three explicit choices, stored per
+#: schedule and per sitting, chosen in the editor, and sent to the browser on
+#: every STUDY_STATE. Nothing is ever inferred from an empty list: an empty
+#: allow-list under ALLOWLIST means "no site is allowed", which is a different
+#: thing from OPEN, and the two are never confused.
+#:
+#: BLOCK_ALL is the default for a new sitting. OPEN is only ever an explicit
+#: choice. A sitting stored before this setting existed keeps the behaviour it
+#: actually had, which was OPEN, and the migration stores that explicitly so
+#: the editor shows it rather than leaving it blank.
+WEBSITE_BLOCK_ALL = "block_all"
+WEBSITE_ALLOWLIST = "allowlist"
+WEBSITE_OPEN = "open"
+WEBSITE_POLICIES = (WEBSITE_BLOCK_ALL, WEBSITE_ALLOWLIST, WEBSITE_OPEN)
+DEFAULT_WEBSITE_POLICY = WEBSITE_BLOCK_ALL
+
+
+def normalize_website_policy(value: object) -> str:
+    """A stored value to one of the three; anything unknown means the default."""
+    text = str(value or "").strip().lower()
+    return text if text in WEBSITE_POLICIES else DEFAULT_WEBSITE_POLICY
+
+
+class StudyMode(str, Enum):
+    """How a running sitting deals with an application outside its allow-list.
+
+    STRICT_CLOSE terminates it, OVERLAY covers it with the study surface. Both
+    are choices in Settings now; Strict close is the default, including for
+    profiles stored before the choice existed.
+    """
+
+    STRICT_CLOSE = "strict_close"
+    OVERLAY = "overlay"
+
+    @classmethod
+    def parse(cls, value: object) -> "StudyMode":
+        """A stored setting (or the enum itself) to a mode; unknown = default."""
+        if isinstance(value, cls):
+            return value
+        text = str(value or "").strip().lower()
+        for mode in cls:
+            if text == mode.value:
+                return mode
+        return cls.STRICT_CLOSE
+
+
 @dataclass
 class StudySession:
     """One dated study sitting.
@@ -87,8 +153,14 @@ class StudySession:
     pdf_path: str
     allowed_apps: tuple[str, ...] = ()
     counted_apps: tuple[str, ...] = ()
+    allowed_domains: tuple[str, ...] = ()
+    counted_domains: tuple[str, ...] = ()
+    #: BLOCK_ALL, ALLOWLIST or OPEN. New sittings default to BLOCK_ALL.
+    website_policy: str = DEFAULT_WEBSITE_POLICY
     enabled: bool = True
     id: int | None = None
+    #: The recurring schedule this sitting was generated from, when it was.
+    schedule_id: int | None = None
 
     def __post_init__(self) -> None:
         self.date = _parse_date(self.date).isoformat()
@@ -125,6 +197,17 @@ class StudySession:
             )
         self.allowed_apps = allowed
         self.counted_apps = counted
+
+        allowed_domains = _normalize_domains(self.allowed_domains)
+        counted_domains = _normalize_domains(self.counted_domains)
+        outside = [host for host in counted_domains if host not in allowed_domains]
+        if outside:
+            raise ValueError(
+                "Counted websites must also be allowed: " + ", ".join(outside)
+            )
+        self.allowed_domains = allowed_domains
+        self.counted_domains = counted_domains
+        self.website_policy = normalize_website_policy(self.website_policy)
         self.enabled = bool(self.enabled)
 
     #: The plan entry this sitting came from, as a fingerprint of its own
@@ -187,6 +270,10 @@ class StudySession:
             "pdf_path": self.pdf_path,
             "allowed_apps_json": json.dumps(list(self.allowed_apps)),
             "counted_apps_json": json.dumps(list(self.counted_apps)),
+            "allowed_domains_json": json.dumps(list(self.allowed_domains)),
+            "counted_domains_json": json.dumps(list(self.counted_domains)),
+            "website_policy": self.website_policy,
+            "schedule_id": self.schedule_id,
             "enabled": 1 if self.enabled else 0,
             "plan_fingerprint": self.plan_fingerprint,
         }
@@ -204,7 +291,11 @@ class StudySession:
             pdf_path=data["pdf_path"],
             allowed_apps=tuple(json.loads(data.get("allowed_apps_json") or "[]")),
             counted_apps=tuple(json.loads(data.get("counted_apps_json") or "[]")),
+            allowed_domains=tuple(json.loads(data.get("allowed_domains_json") or "[]")),
+            counted_domains=tuple(json.loads(data.get("counted_domains_json") or "[]")),
+            website_policy=data.get("website_policy") or DEFAULT_WEBSITE_POLICY,
             enabled=bool(data.get("enabled", 1)),
+            schedule_id=data.get("schedule_id"),
             plan_fingerprint=data.get("plan_fingerprint"),
         )
 
@@ -219,7 +310,11 @@ class StudySession:
             "pdf_path": self.pdf_path,
             "allowed_apps": list(self.allowed_apps),
             "counted_apps": list(self.counted_apps),
+            "allowed_domains": list(self.allowed_domains),
+            "counted_domains": list(self.counted_domains),
+            "website_policy": self.website_policy,
             "enabled": self.enabled,
+            "schedule_id": self.schedule_id,
             "edited": self.edited,
         }
 
@@ -245,3 +340,172 @@ class StudyPauseState:
     paused_since: str | None = None
     waited_seconds: int = 0
     break_ends_at: str | None = None
+
+
+# --------------------------------------------------------------- recurrence
+RECURRENCE_ONCE = "ONCE"
+RECURRENCE_WEEKLY = "WEEKLY"
+RECURRENCES = (RECURRENCE_ONCE, RECURRENCE_WEEKLY)
+
+#: ISO weekday numbers, Monday first, which is how the app's own day chips read.
+WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _normalize_weekdays(values) -> tuple[int, ...]:
+    out: list[int] = []
+    for item in values or ():
+        try:
+            day = int(item)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Weekdays must be numbers 1-7 (Monday is 1).") from exc
+        if not 1 <= day <= 7:
+            raise ValueError("Weekdays must be numbers 1-7 (Monday is 1).")
+        if day not in out:
+            out.append(day)
+    return tuple(sorted(out))
+
+
+@dataclass
+class StudySchedule:
+    """A repeating study sitting: the rule a dated session is generated from.
+
+    A schedule answers "every Tuesday and Thursday at 18:00, for an hour, this
+    subject, these apps and these websites". It is kept separate from the
+    dated sittings it generates for the same reason a rule is separate from a
+    usage row: the history of a sitting must survive an edit to its rule, and
+    one sitting must be editable without rewriting the rule.
+
+    `recurrence` is ONCE (a single dated sitting, which is what a plain session
+    is) or WEEKLY (`weekdays` apply). `start_date` anchors both: a ONCE
+    schedule's sitting is on that date, and a WEEKLY schedule generates nothing
+    before it. `end_date` is optional and inclusive.
+    """
+
+    subject: str
+    name: str
+    start_time: str
+    duration_seconds: int
+    recurrence: str = RECURRENCE_WEEKLY
+    weekdays: tuple[int, ...] = ()
+    start_date: str = ""
+    end_date: str | None = None
+    allowed_apps: tuple[str, ...] = ()
+    counted_apps: tuple[str, ...] = ()
+    allowed_domains: tuple[str, ...] = ()
+    counted_domains: tuple[str, ...] = ()
+    website_policy: str = DEFAULT_WEBSITE_POLICY
+    enabled: bool = True
+    id: int | None = None
+
+    def __post_init__(self) -> None:
+        self.recurrence = str(self.recurrence or RECURRENCE_WEEKLY).strip().upper()
+        if self.recurrence not in RECURRENCES:
+            raise ValueError("A schedule repeats ONCE or WEEKLY.")
+        self.start_time = _parse_start_time(self.start_time).strftime("%H:%M")
+        self.subject = str(self.subject).strip()
+        self.name = str(self.name).strip()
+        if not self.name or len(self.name) > 120:
+            raise ValueError("Session name must contain 1-120 characters.")
+        if not self.subject or len(self.subject) > 120:
+            raise ValueError("Subject must contain 1-120 characters.")
+        if isinstance(self.duration_seconds, bool):
+            raise ValueError("Session duration must be a whole number of seconds.")
+        try:
+            duration = int(self.duration_seconds)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Session duration must be a whole number of seconds.") from exc
+        if not MIN_DURATION_SECONDS <= duration <= MAX_DURATION_SECONDS:
+            raise ValueError("Session duration must be between 1 minute and 24 hours.")
+        self.duration_seconds = duration
+        if not self.start_date:
+            raise ValueError("A schedule needs a first date.")
+        self.start_date = _parse_date(self.start_date).isoformat()
+        if self.end_date:
+            self.end_date = _parse_date(self.end_date).isoformat()
+            if self.end_date < self.start_date:
+                raise ValueError("The last date cannot be before the first one.")
+
+        self.weekdays = _normalize_weekdays(self.weekdays)
+        if self.recurrence == RECURRENCE_WEEKLY and not self.weekdays:
+            raise ValueError("A weekly schedule needs at least one weekday.")
+        if self.recurrence == RECURRENCE_ONCE and self.weekdays:
+            raise ValueError("A one-time session has no weekdays.")
+
+        allowed = _normalize_apps(self.allowed_apps)
+        counted = _normalize_apps(self.counted_apps)
+        outside = [app for app in counted if app not in allowed]
+        if outside:
+            raise ValueError("Studying apps must also be allowed: " + ", ".join(outside))
+        self.allowed_apps = allowed
+        self.counted_apps = counted
+
+        allowed_domains = _normalize_domains(self.allowed_domains)
+        counted_domains = _normalize_domains(self.counted_domains)
+        outside_domains = [host for host in counted_domains if host not in allowed_domains]
+        if outside_domains:
+            raise ValueError(
+                "Counted websites must also be allowed: " + ", ".join(outside_domains)
+            )
+        self.allowed_domains = allowed_domains
+        self.counted_domains = counted_domains
+        self.website_policy = normalize_website_policy(self.website_policy)
+        self.enabled = bool(self.enabled)
+
+    # ------------------------------------------------------------------ shape
+    def to_db_values(self) -> dict:
+        return {
+            "id": self.id,
+            "subject": self.subject,
+            "name": self.name,
+            "start_time": self.start_time,
+            "duration_seconds": self.duration_seconds,
+            "recurrence": self.recurrence,
+            "weekdays_json": json.dumps(list(self.weekdays)),
+            "start_date": self.start_date,
+            "end_date": self.end_date,
+            "allowed_apps_json": json.dumps(list(self.allowed_apps)),
+            "counted_apps_json": json.dumps(list(self.counted_apps)),
+            "allowed_domains_json": json.dumps(list(self.allowed_domains)),
+            "counted_domains_json": json.dumps(list(self.counted_domains)),
+            "website_policy": self.website_policy,
+            "enabled": 1 if self.enabled else 0,
+        }
+
+    @classmethod
+    def from_row(cls, row) -> "StudySchedule":
+        data = dict(row)
+        return cls(
+            id=data.get("id"),
+            subject=data["subject"],
+            name=data["name"],
+            start_time=data["start_time"],
+            duration_seconds=data["duration_seconds"],
+            recurrence=data.get("recurrence") or RECURRENCE_WEEKLY,
+            weekdays=tuple(json.loads(data.get("weekdays_json") or "[]")),
+            start_date=data.get("start_date") or "",
+            end_date=data.get("end_date"),
+            allowed_apps=tuple(json.loads(data.get("allowed_apps_json") or "[]")),
+            counted_apps=tuple(json.loads(data.get("counted_apps_json") or "[]")),
+            allowed_domains=tuple(json.loads(data.get("allowed_domains_json") or "[]")),
+            counted_domains=tuple(json.loads(data.get("counted_domains_json") or "[]")),
+            website_policy=data.get("website_policy") or DEFAULT_WEBSITE_POLICY,
+            enabled=bool(data.get("enabled", 1)),
+        )
+
+    def occurs_on(self, day: date_cls) -> bool:
+        """True when this schedule produces a sitting on `day`."""
+        text = day.isoformat()
+        if text < self.start_date:
+            return False
+        if self.end_date and text > self.end_date:
+            return False
+        if self.recurrence == RECURRENCE_ONCE:
+            return text == self.start_date
+        return day.isoweekday() in self.weekdays
+
+    def describe_repeat(self) -> str:
+        """A short, language-free description of the repeat rule."""
+        if self.recurrence == RECURRENCE_ONCE:
+            return "once"
+        names = ",".join(WEEKDAY_NAMES[day - 1] for day in self.weekdays)
+        return f"weekly:{names}"

@@ -1,3 +1,3 @@
 """Time Manager desktop agent."""
 
-__version__ = "1.5.0"  # Windows dark, with the violet kept for selection and focus
+__version__ = "1.6.0"  # weekly study rules, the three-way website setting, Strict close and the PDF library

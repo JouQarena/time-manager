@@ -144,12 +144,50 @@ CREATE TABLE IF NOT EXISTS study_sessions (
     -- import time. Editing the sitting keeps it, so "changed from the plan" is
     -- a comparison, not a second copy of the plan.
     plan_fingerprint  TEXT NULL,
+    -- v9: the recurring schedule this sitting was generated from, if any, and
+    -- the websites the sitting allows. Empty domain lists mean "no website
+    -- restriction", which is what every sitting stored before v9 carries.
+    schedule_id          INTEGER NULL REFERENCES study_schedules(id) ON DELETE SET NULL,
+    allowed_domains_json TEXT NOT NULL DEFAULT '[]',
+    counted_domains_json TEXT NOT NULL DEFAULT '[]',
+    -- v9: what this sitting does about websites. BLOCK_ALL (the default for a
+    -- new sitting), ALLOWLIST (only allowed_domains) or OPEN (study mode adds
+    -- no website restriction; ordinary site rules still apply).
+    website_policy       TEXT NOT NULL DEFAULT 'block_all'
+                         CHECK (website_policy IN ('block_all','allowlist','open')),
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_study_sessions_date ON study_sessions(date, start_time);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_study_sessions_identity
     ON study_sessions(date, start_time, subject, name);
+-- v9's partial index on (schedule_id, date) is created by the migration, after
+-- the column it indexes exists; see _migrate_study_schedules in db.py.
+
+-- v9 (study schedules): the repeat rule a dated sitting is generated from.
+-- Kept apart from the sittings for one reason: the history of a sitting has to
+-- survive an edit to the rule that produced it. A weekly schedule generates
+-- dated rows inside a horizon; the rows remember which rule they came from.
+CREATE TABLE IF NOT EXISTS study_schedules (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject              TEXT NOT NULL,
+    name                 TEXT NOT NULL,
+    start_time           TEXT NOT NULL,              -- local HH:MM
+    duration_seconds     INTEGER NOT NULL CHECK (duration_seconds BETWEEN 60 AND 86400),
+    recurrence           TEXT NOT NULL CHECK (recurrence IN ('ONCE','WEEKLY')),
+    weekdays_json        TEXT NOT NULL DEFAULT '[]', -- ISO 1-7, Monday first
+    start_date           TEXT NOT NULL,              -- local YYYY-MM-DD, first possible day
+    end_date             TEXT NULL,                  -- inclusive, NULL = open-ended
+    allowed_apps_json    TEXT NOT NULL DEFAULT '[]',
+    counted_apps_json    TEXT NOT NULL DEFAULT '[]',
+    allowed_domains_json TEXT NOT NULL DEFAULT '[]',
+    counted_domains_json TEXT NOT NULL DEFAULT '[]',
+    website_policy       TEXT NOT NULL DEFAULT 'block_all'
+                         CHECK (website_policy IN ('block_all','allowlist','open')),
+    enabled              INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL
+);
 
 -- v6 (study progress): where he stopped in each subject's file.
 -- Keyed by the file, because that is what a reader can open; the subject is
@@ -163,6 +201,12 @@ CREATE TABLE IF NOT EXISTS study_file_paths (
     subject       TEXT PRIMARY KEY,
     resolved_path TEXT NOT NULL,
     label         TEXT NOT NULL DEFAULT '',
+    -- v9: the copy in the study library, and where he picked it from. Older
+    -- profiles hold the picked path itself; the first use copies it in and
+    -- fills these in, which is also what moves the page progress across.
+    library_path  TEXT NULL,
+    source_path   TEXT NULL,
+    digest        TEXT NULL,
     updated_at    TEXT NOT NULL
 );
 

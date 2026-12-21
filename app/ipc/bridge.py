@@ -79,6 +79,9 @@ class AgentBridge:
         self._broadcast = broadcast  # set by IpcServer once it exists
         self.agent_version = agent_version
         self._last_rules_hash: str | None = None
+        #: The last STUDY_STATE payload pushed, so a quiet tick pushes nothing.
+        self._last_study_payload: str = ""
+        self._study_provider = None
         self._last_rules_push_mono: float = -1e9
         self._last_blocked: dict[str, bool] = {}
 
@@ -307,6 +310,10 @@ class AgentBridge:
                     pushed_blocks += 1
             self._last_blocked[rule.domain] = blocked
 
+        # The study sitting's website list rides the same tick. It is pushed on
+        # change only, so a quiet tick costs one comparison.
+        pushed_study = self._push_study_state()
+
         payload = self.rule_payload()
         digest = hashlib.sha256(
             json.dumps(payload, sort_keys=True, default=str).encode()
@@ -317,9 +324,54 @@ class AgentBridge:
             if self._broadcast is not None and self._broadcast(protocol.rule_update(payload)):
                 self._last_rules_hash = digest
                 self._last_rules_push_mono = now_mono
-        return {"block_pushes": pushed_blocks, "rules_pushed": digest != self._last_rules_hash}
+        return {
+            "block_pushes": pushed_blocks,
+            "rules_pushed": digest != self._last_rules_hash,
+            "study_pushed": pushed_study,
+        }
 
     # ------------------------------------------------------------------ helpers
+    def set_study_provider(self, provider) -> None:
+        """Hand in a callable returning the current study state, or None.
+
+        The bridge stays ignorant of how a sitting works: it asks for a dict
+        (see `protocol.study_state`) and pushes it when it changes.
+        """
+        self._study_provider = provider
+
+    def study_state(self) -> dict | None:
+        if self._study_provider is None:
+            return None
+        try:
+            return self._study_provider()
+        except Exception:  # noqa: BLE001 - a broken provider must not stop a tick
+            log.debug("Study state provider failed.", exc_info=True)
+            return None
+
+    def _push_study_state(self) -> bool:
+        """Push STUDY_STATE when it differs from the last one sent."""
+        state = self.study_state()
+        payload = json.dumps(state, sort_keys=True, default=str) if state else ""
+        if payload == self._last_study_payload:
+            return False
+        self._last_study_payload = payload
+        if state is None:
+            message = protocol.study_state(active=False)
+        else:
+            message = protocol.study_state(
+                active=bool(state.get("active")),
+                subject=str(state.get("subject") or ""),
+                allowed_domains=list(state.get("allowed_domains") or []),
+                counted_domains=list(state.get("counted_domains") or []),
+                on_break=bool(state.get("on_break")),
+                paused=bool(state.get("paused")),
+                remaining_seconds=state.get("remaining_seconds"),
+                website_policy=str(state.get("website_policy") or "block_all"),
+            )
+        if self._broadcast is not None:
+            return bool(self._broadcast(message))
+        return False
+
     def web_state(self) -> dict[str, float] | None:
         return self.browsers.web_state(self.clock.mono())
 

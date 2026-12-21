@@ -37,6 +37,7 @@ from app.service import AgentService
 from app.ui import viewmodel
 from app.ui.qt.appearance import appearance_manager, apply_theme_for, theme_choices
 from app.ui.qt.icons import IconCache, app_icon, running_executable_paths
+from app.ui.qt.sizing import fit_window_to_screen
 from app.ui.qt.language import (apply_language_for, language_choices,
                                 language_manager, language_name)
 from app.ui.qt.widgets import (Chip, EmptyState, Panel, RuleCard, SecurityBanner,
@@ -44,6 +45,7 @@ from app.ui.qt.widgets import (Chip, EmptyState, Panel, RuleCard, SecurityBanner
 from app.ui.qt.reports import ReportsPage
 from app.ui.qt.sessions import SessionsPage
 from app.core.study.activity import StudyActivityProbe
+from app.core.study.library import LibraryError
 from app.core.study.progress import resolve_session_file
 from app.ui.qt.rule_editor import RuleDialog
 from app.ui.qt.settings_dialog import SettingsDialog
@@ -93,7 +95,10 @@ class MainWindow(QMainWindow):
         # laptop at 125% scaling has about 580 logical pixels of height, so the
         # window has to fit that without being maximised. The last size and
         # position win once the user has moved it.
-        self.setMinimumSize(880, 540)
+        # The minimum used to be a hard 880x540, which a 1366x768 laptop at
+        # 125% scaling cannot give: the window opened wider than the screen.
+        # sizing.py lowers the minimum to what the screen has, and keeps the
+        # preferred size on a screen that can hold it.
         self._restore_geometry()
 
         root = QWidget()
@@ -412,10 +417,9 @@ class MainWindow(QMainWindow):
                     return
             except Exception:  # noqa: BLE001
                 log.debug("Stored window geometry is unusable.", exc_info=True)
-        screen = self.screen() or QGuiApplication.primaryScreen()
-        available = screen.availableGeometry()
-        self.resize(min(1040, max(880, available.width() - 60)),
-                    min(680, max(540, available.height() - 90)))
+        fit_window_to_screen(
+            self, preferred=(1040, 680), minimum=(880, 540), margins=(60, 90),
+        )
 
     def _clamp_to_screen(self) -> None:
         """A window remembered from a bigger display must stay reachable."""
@@ -423,8 +427,11 @@ class MainWindow(QMainWindow):
         if screen is None:
             return
         available = screen.availableGeometry()
+        # The stored geometry wins on size, but never past the screen: the
+        # helper's clamp is the same rule the first open uses.
         width = min(self.width(), available.width())
         height = min(self.height(), available.height())
+        self.setMinimumSize(min(880, available.width()), min(540, available.height()))
         self.resize(width, height)
         x = min(max(self.x(), available.left()), available.right() - width + 1)
         y = min(max(self.y(), available.top()), available.bottom() - height + 1)
@@ -481,7 +488,16 @@ class MainWindow(QMainWindow):
             return
 
         def save(values: dict) -> list[str]:
-            return self.service.update_study_session(session_id, **values)
+            repeat = values.pop("repeat", "once")
+            weekdays = values.pop("weekdays", [])
+            problems = self.service.update_study_session(session_id, **values)
+            if problems:
+                return problems
+            if repeat == "weekly":
+                # The sitting stays as it is; the rule produces the weeks after
+                # it, starting from this one.
+                return self.service.repeat_study_session(session_id, weekdays)
+            return []
 
         dialog = SessionEditDialog(session, save, self)
         if dialog.exec() == SessionEditDialog.Accepted:
@@ -576,6 +592,9 @@ class MainWindow(QMainWindow):
             )
             return
         self.sessions.set_reader_note("")
+        # A profile written before the library holds the path he picked; the
+        # first use copies it in, and the page progress moves with it.
+        self.service.adopt_study_file(session.subject)
         path = resolve_session_file(session, self.service.db)
         if path is None:
             # Ask once, at the moment the file is needed, then remember the
@@ -587,7 +606,13 @@ class MainWindow(QMainWindow):
             if not path:
                 return
             try:
-                self.service.db.set_study_file(session.subject, path, session.pdf_path)
+                # Copied into the private library first, so the sitting keeps
+                # working if he moves or deletes the original, and the backup
+                # contains the document it refers to.
+                path = self.service.set_study_file(session.subject, path, session.pdf_path)
+            except LibraryError as exc:
+                QMessageBox.warning(self, tr("study.title"), str(exc))
+                return
             except Exception:  # noqa: BLE001 - a failed remember must not block reading
                 log.debug("Could not remember the study file.", exc_info=True)
         self._study_window = StudyPdfWindow(

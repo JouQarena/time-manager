@@ -44,6 +44,33 @@ class AllowlistDecision:
     protected: tuple[tuple[ProcessInfo, str], ...] = ()
     allowed_running: tuple[ProcessInfo, ...] = ()
 
+    def with_extra_targets(
+        self, extra: tuple[ProcessInfo, ...]
+    ) -> "AllowlistDecision":
+        """Move processes the list had allowed into "close" as well.
+
+        Used for the one case the allow-list cannot decide on its own: a
+        sitting that restricts websites while the extension is not connected.
+        The browser may well be on the application list (it usually is: he
+        needs it to read the allowed sites), but with nothing able to enforce
+        the site setting it has to close for the length of the sitting.
+
+        Only processes this decision had *allowed* can be added; anything
+        protected, or already being closed, is untouched.
+        """
+        allowed_pids = {process.pid for process in self.allowed_running}
+        additions = tuple(process for process in extra if process.pid in allowed_pids)
+        if not additions:
+            return self
+        added = {process.pid for process in additions}
+        return AllowlistDecision(
+            to_close=self.to_close + additions,
+            protected=self.protected,
+            allowed_running=tuple(
+                process for process in self.allowed_running if process.pid not in added
+            ),
+        )
+
     @property
     def pids_to_close(self) -> tuple[int, ...]:
         return tuple(sorted(process.pid for process in self.to_close))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QDialog,
     QDialogButtonBox,
@@ -120,6 +121,18 @@ class SettingsDialog(QDialog):
         self.interval.setValue(int(self._setting("monitoring_interval", 1.0) or 1.0))
         self._interval_label = QLabel()
         form.addRow(self._interval_label, self.interval)
+
+        # How a sitting deals with an app outside its allow-list. Two explicit
+        # choices, Strict close first: it is the default for every profile,
+        # including one stored before the choice existed.
+        self.study_mode = QComboBox()
+        self.study_mode.addItem("", "strict_close")
+        self.study_mode.addItem("", "overlay")
+        current_mode = getattr(service, "study_mode", lambda: None)()
+        index = self.study_mode.findData(getattr(current_mode, "value", "strict_close"))
+        self.study_mode.setCurrentIndex(max(0, index))
+        self._study_mode_label = QLabel()
+        form.addRow(self._study_mode_label, self.study_mode)
 
         self.foreground_only = QCheckBox()
         self.foreground_only.setChecked(bool(self._setting("enforce_foreground_only", True)))
@@ -414,6 +427,11 @@ class SettingsDialog(QDialog):
             spin.setSuffix(tr("set.suffix_seconds"))
         self.browser_foreground.setText(tr("set.browser_foreground"))
         self._close_label.setText(tr("set.close_timeout"))
+        if hasattr(self, "study_mode"):
+            self._study_mode_label.setText(tr("set.study_mode"))
+            self.study_mode.setItemText(0, tr("set.study_mode_strict"))
+            self.study_mode.setItemText(1, tr("set.study_mode_overlay"))
+            self.study_mode.setToolTip(tr("set.study_mode_hint"))
 
         self.browser_box.setTitle(tr("set.group_browser"))
         self._port_label.setText(tr("set.agent_port"))
@@ -617,6 +635,10 @@ class SettingsDialog(QDialog):
         save_settings(settings)
 
         self._set_setting("monitoring_interval", float(self.interval.value()))
+        if hasattr(self, "study_mode"):
+            mode = self.study_mode.currentData() or "strict_close"
+            if hasattr(self.service, "set_study_mode"):
+                self.service.set_study_mode(mode)
         self._set_setting("enforce_foreground_only", self.foreground_only.isChecked())
         self._set_setting("background_grace_seconds", self.grace.value())
         self._set_setting("idle_grace_seconds", self.idle.value())

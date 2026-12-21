@@ -13,16 +13,17 @@ import logging
 import shutil
 import sqlite3
 import threading
+from datetime import datetime
 from pathlib import Path
 
 from app.core.rules.models import Rule
-from app.core.study.models import StudyPauseState, StudySession
-from app.core.timeutils import monotonic, utcnow_iso
+from app.core.study.models import StudyPauseState, StudySchedule, StudySession
+from app.core.timeutils import local_day_str, monotonic, utcnow_iso
 from app.core.types import RuleState
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 _SCHEMA_SQL = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
 
 # v4 (weekly limits): SQLite cannot relax a table CHECK in place, so an
@@ -122,6 +123,33 @@ CREATE TABLE IF NOT EXISTS study_pauses (
 );
 """
 
+# v9 (study schedules): the DDL schema.sql carries, for an older profile.
+# Everything here is additive; see _migrate_study_schedules for why that makes
+# the upgrade and a rollback both safe.
+_STUDY_V9_DDL = """
+CREATE TABLE IF NOT EXISTS study_schedules (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject              TEXT NOT NULL,
+    name                 TEXT NOT NULL,
+    start_time           TEXT NOT NULL,
+    duration_seconds     INTEGER NOT NULL CHECK (duration_seconds BETWEEN 60 AND 86400),
+    recurrence           TEXT NOT NULL CHECK (recurrence IN ('ONCE','WEEKLY')),
+    weekdays_json        TEXT NOT NULL DEFAULT '[]',
+    start_date           TEXT NOT NULL,
+    end_date             TEXT NULL,
+    allowed_apps_json    TEXT NOT NULL DEFAULT '[]',
+    counted_apps_json    TEXT NOT NULL DEFAULT '[]',
+    allowed_domains_json TEXT NOT NULL DEFAULT '[]',
+    counted_domains_json TEXT NOT NULL DEFAULT '[]',
+    website_policy       TEXT NOT NULL DEFAULT 'block_all',
+    enabled              INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_study_sessions_schedule_day
+    ON study_sessions(schedule_id, date) WHERE schedule_id IS NOT NULL;
+"""
+
 DEFAULT_SETTINGS: dict[str, object] = {
     "monitoring_interval": 1.0,
     "default_warning_seconds": [600, 300, 60],
@@ -132,6 +160,12 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "start_minimized": False,
     "notifications_enabled": True,
     "heartbeat_persist_seconds": 5,
+    # --- Study mode --------------------------------------------------------
+    # How a running sitting deals with an app outside its allow-list:
+    # "strict_close" terminates it, "overlay" covers it. Strict close is the
+    # default for every profile, including ones stored before the choice
+    # existed: the setting is absent there, and absent reads as this.
+    "study_mode": "strict_close",
     # --- Phase 3: monitoring & enforcement ---------------------------------
     # Count an app's time only while it is in the foreground (plus a short
     # grace for alt-tabbing). False = "running counts", for exotic setups.
@@ -195,6 +229,10 @@ DEFAULT_SETTINGS: dict[str, object] = {
 
 class DatabaseError(RuntimeError):
     pass
+
+
+class StudyOverlap(DatabaseError):
+    """Two sittings would share a minute; the second one is refused."""
 
 
 class StudySessionDuplicate(DatabaseError):
@@ -268,6 +306,8 @@ class Database:
             self._migrate_study_pauses()
         if current < 8:
             self._migrate_study_plan_fingerprint()
+        if current < 9:
+            self._migrate_study_schedules()
         if current < SCHEMA_VERSION:
             self._conn.execute(
                 "INSERT OR REPLACE INTO schema_version(version, applied_at) VALUES(?, ?)",
@@ -370,6 +410,69 @@ class Database:
         self._conn.execute("ALTER TABLE study_sessions ADD COLUMN plan_fingerprint TEXT NULL")
         self._conn.commit()
 
+    def _migrate_study_schedules(self) -> None:
+        """v8 -> v9: recurring schedules, per-session websites, library paths.
+
+        Additive and idempotent, in both directions:
+
+        * every new column has a default that means "no restriction" or "no
+          schedule", so a profile that was written before v9 reads exactly as it
+          did before: no sitting gains a website rule it never had,
+        * the new tables are created if missing, and the partial unique index is
+          created only when it does not exist,
+        * a downgrade is safe because nothing is dropped or rewritten: an older
+          build opens the same file, ignores the new columns (it selects the
+          columns it knows) and keeps every row. The only thing an older build
+          cannot do is see the schedules, which is expected.
+
+        The one rewrite is a copy: `study_file_paths` gains library columns and
+        keeps `resolved_path`, so an older build still finds the file.
+        """
+        assert self._conn is not None
+        # Columns first, then the DDL that indexes them: on a v8 file the
+        # partial index on (schedule_id, date) cannot be created before the
+        # column exists, which is what schema.sql would otherwise try to do.
+        columns = {row["name"] for row in self._conn.execute(
+            "PRAGMA table_info(study_sessions)")}
+        added_policy = False
+        for name, ddl in (
+            ("schedule_id", "INTEGER NULL REFERENCES study_schedules(id) ON DELETE SET NULL"),
+            ("allowed_domains_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("counted_domains_json", "TEXT NOT NULL DEFAULT '[]'"),
+            # The column default is BLOCK_ALL, which is right for a *new*
+            # sitting and wrong for one stored before the setting existed:
+            # those had no website restriction at all. They are set to OPEN
+            # explicitly below, so the editor shows the choice they actually
+            # had instead of a blank or a silent switch to Block all.
+            ("website_policy", "TEXT NOT NULL DEFAULT 'block_all'"),
+        ):
+            if name not in columns:
+                log.info("Adding study_sessions.%s (schema v9).", name)
+                self._conn.execute(
+                    f"ALTER TABLE study_sessions ADD COLUMN {name} {ddl}"  # noqa: S608
+                )
+                if name == "website_policy":
+                    added_policy = True
+        if added_policy:
+            updated = self._conn.execute(
+                "UPDATE study_sessions SET website_policy='open'"
+            ).rowcount
+            log.info("Schema v9: %s stored sitting(s) keep Open internet.", updated)
+        file_columns = {row["name"] for row in self._conn.execute(
+            "PRAGMA table_info(study_file_paths)")}
+        for name, ddl in (
+            ("library_path", "TEXT NULL"),
+            ("source_path", "TEXT NULL"),
+            ("digest", "TEXT NULL"),
+        ):
+            if name not in file_columns:
+                log.info("Adding study_file_paths.%s (schema v9).", name)
+                self._conn.execute(
+                    f"ALTER TABLE study_file_paths ADD COLUMN {name} {ddl}"  # noqa: S608
+                )
+        self._conn.executescript(_STUDY_V9_DDL)
+        self._conn.commit()
+
     def _seed_settings(self) -> None:
         assert self._conn is not None
         for key, value in DEFAULT_SETTINGS.items():
@@ -443,11 +546,13 @@ class Database:
             try:
                 cur = self.conn.execute(
                     """INSERT INTO study_sessions(date,start_time,duration_seconds,subject,
-                       name,pdf_path,allowed_apps_json,counted_apps_json,enabled,
-                       plan_fingerprint,created_at,updated_at)
+                       name,pdf_path,allowed_apps_json,counted_apps_json,
+                       allowed_domains_json,counted_domains_json,website_policy,
+                       schedule_id,enabled,plan_fingerprint,created_at,updated_at)
                        VALUES(:date,:start_time,:duration_seconds,:subject,:name,:pdf_path,
-                       :allowed_apps_json,:counted_apps_json,:enabled,
-                       :plan_fingerprint,:now,:now)""",
+                       :allowed_apps_json,:counted_apps_json,
+                       :allowed_domains_json,:counted_domains_json,:website_policy,
+                       :schedule_id,:enabled,:plan_fingerprint,:now,:now)""",
                     {**values, "now": utcnow_iso()},
                 )
             except sqlite3.IntegrityError as exc:
@@ -469,7 +574,11 @@ class Database:
                     """UPDATE study_sessions SET date=:date,start_time=:start_time,
                        duration_seconds=:duration_seconds,subject=:subject,name=:name,
                        pdf_path=:pdf_path,allowed_apps_json=:allowed_apps_json,
-                       counted_apps_json=:counted_apps_json,enabled=:enabled,
+                       counted_apps_json=:counted_apps_json,
+                       allowed_domains_json=:allowed_domains_json,
+                       counted_domains_json=:counted_domains_json,
+                       website_policy=:website_policy,
+                       schedule_id=:schedule_id,enabled=:enabled,
                        plan_fingerprint=:plan_fingerprint,
                        updated_at=:now WHERE id=:id""",
                     {**values, "now": utcnow_iso()},
@@ -525,6 +634,216 @@ class Database:
     def study_sessions_on(self, day: str, *, enabled_only: bool = True) -> list[StudySession]:
         return self.list_study_sessions(first_day=day, last_day=day, enabled_only=enabled_only)
 
+    # -------------------------------------------------------- study schedules
+    def add_study_schedule(self, schedule: StudySchedule) -> int:
+        values = schedule.to_db_values()
+        values.pop("id", None)
+        with self._lock:
+            cur = self.conn.execute(
+                """INSERT INTO study_schedules(subject,name,start_time,duration_seconds,
+                   recurrence,weekdays_json,start_date,end_date,allowed_apps_json,
+                   counted_apps_json,allowed_domains_json,counted_domains_json,
+                   website_policy,enabled,created_at,updated_at)
+                   VALUES(:subject,:name,:start_time,:duration_seconds,:recurrence,
+                   :weekdays_json,:start_date,:end_date,:allowed_apps_json,
+                   :counted_apps_json,:allowed_domains_json,:counted_domains_json,
+                   :website_policy,:enabled,:now,:now)""",
+                {**values, "now": utcnow_iso()},
+            )
+            self.conn.commit()
+            assert cur.lastrowid is not None
+            return cur.lastrowid
+
+    def update_study_schedule(self, schedule: StudySchedule) -> None:
+        if schedule.id is None:
+            raise DatabaseError("Cannot update a study schedule without id.")
+        values = schedule.to_db_values()
+        with self._lock:
+            cur = self.conn.execute(
+                """UPDATE study_schedules SET subject=:subject,name=:name,
+                   start_time=:start_time,duration_seconds=:duration_seconds,
+                   recurrence=:recurrence,weekdays_json=:weekdays_json,
+                   start_date=:start_date,end_date=:end_date,
+                   allowed_apps_json=:allowed_apps_json,counted_apps_json=:counted_apps_json,
+                   allowed_domains_json=:allowed_domains_json,
+                   counted_domains_json=:counted_domains_json,
+                   website_policy=:website_policy,enabled=:enabled,
+                   updated_at=:now WHERE id=:id""",
+                {**values, "now": utcnow_iso()},
+            )
+            self.conn.commit()
+            if cur.rowcount == 0:
+                raise DatabaseError(f"No study schedule with id={schedule.id}.")
+
+    def delete_study_schedule(self, schedule_id: int, *, keep_history: bool = True) -> int:
+        """Delete a schedule; returns how many future sittings went with it.
+
+        Sittings that already started (today or earlier) are history and stay,
+        unless `keep_history` is False. Their `schedule_id` is nulled by the
+        foreign key, so nothing points at a row that no longer exists.
+        """
+        today = local_day_str(datetime.now().astimezone())
+        with self._lock:
+            if keep_history:
+                cur = self.conn.execute(
+                    "DELETE FROM study_sessions WHERE schedule_id=? AND date > ?",
+                    (schedule_id, today),
+                )
+            else:
+                cur = self.conn.execute(
+                    "DELETE FROM study_sessions WHERE schedule_id=?", (schedule_id,)
+                )
+            removed = cur.rowcount
+            self.conn.execute("DELETE FROM study_schedules WHERE id=?", (schedule_id,))
+            self.conn.commit()
+            return removed
+
+    def get_study_schedule(self, schedule_id: int) -> StudySchedule | None:
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM study_schedules WHERE id=?", (schedule_id,)
+            ).fetchone()
+        return StudySchedule.from_row(row) if row else None
+
+    def list_study_schedules(self, *, enabled_only: bool = False) -> list[StudySchedule]:
+        sql = "SELECT * FROM study_schedules"
+        if enabled_only:
+            sql += " WHERE enabled=1"
+        sql += " ORDER BY start_time, id"
+        with self._lock:
+            rows = self.conn.execute(sql).fetchall()
+        return [StudySchedule.from_row(row) for row in rows]
+
+    # ------------------------------------------------------- overlap guard
+    def study_overlap(self, session: StudySession) -> StudySession | None:
+        """The enabled sitting this one shares a minute with, or None.
+
+        Two sittings over the same minutes cannot both hold the allow-list, so
+        the app refuses to create one. This is the guard behind the editor and
+        the generator; the plan importer still reports overlaps and imports
+        them, because refusing a whole plan over one clash would lose the rest
+        of it. See docs/STUDY.md.
+        """
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM study_sessions WHERE date=? AND enabled=1",
+                (session.date,),
+            ).fetchall()
+        for row in rows:
+            other = StudySession.from_row(row)
+            if session.id is not None and other.id == session.id:
+                continue
+            # The same sitting twice is a duplicate, not an overlap: the unique
+            # identity index refuses it with the more precise message, so this
+            # guard leaves that case to it.
+            if (other.date, other.start_time, other.subject, other.name) == (
+                session.date, session.start_time, session.subject, session.name
+            ):
+                continue
+            if session.overlaps(other):
+                return other
+        return None
+
+    def add_study_session_checked(self, session: StudySession) -> int:
+        """Insert a sitting, refusing one that overlaps another."""
+        clash = self.study_overlap(session)
+        if clash is not None:
+            raise StudyOverlap(
+                f"{session.start_time} {session.subject} runs into "
+                f"{clash.start_time} {clash.subject} on {session.date}."
+            )
+        return self.add_study_session(session)
+
+    def update_study_session_checked(self, session: StudySession) -> None:
+        clash = self.study_overlap(session)
+        if clash is not None:
+            raise StudyOverlap(
+                f"{session.start_time} {session.subject} runs into "
+                f"{clash.start_time} {clash.subject} on {session.date}."
+            )
+        self.update_study_session(session)
+
+    # ------------------------------------------------- generated sittings
+    def sync_study_schedule(
+        self,
+        schedule: StudySchedule,
+        *,
+        today: str,
+        horizon_days: int = 56,
+        pdf_path: str,
+    ) -> tuple[int, list[str]]:
+        """Materialise `schedule` into dated sittings for the next horizon.
+
+        Returns (created, notes). Idempotent: a date that already has this
+        schedule's sitting is updated in place rather than duplicated, a future
+        sitting whose date no longer matches the rule is removed, and a date
+        that would overlap somebody else's sitting is skipped with a note
+        instead of being forced in. Sittings that have already started are never
+        touched: they are history, and the rule changing today cannot unsit
+        yesterday's session.
+        """
+        assert schedule.id is not None
+        from datetime import date as _date, timedelta as _td
+
+        from app.core.study.schedule import sessions_for
+
+        first = _date.fromisoformat(today)
+        last = first + _td(days=max(1, int(horizon_days)))
+        created = 0
+        notes: list[str] = []
+
+        with self._lock:
+            existing_rows = self.conn.execute(
+                "SELECT * FROM study_sessions WHERE schedule_id=? AND date >= ?",
+                (schedule.id, today),
+            ).fetchall()
+        existing = [StudySession.from_row(row) for row in existing_rows]
+        by_day = {session.date: session for session in existing}
+
+        wanted = {session.date: session for session in sessions_for(
+            schedule, start_day=first, end_day=last, pdf_path=pdf_path)}
+
+        # 1. drop future generated sittings the rule no longer produces
+        for session in existing:
+            if session.date not in wanted and session.date > today and session.id is not None:
+                self.delete_study_session(session.id)
+
+        # 2. create or refresh the ones it does produce
+        for day_text, candidate in wanted.items():
+            current = by_day.get(day_text)
+            if current is not None and current.id is not None:
+                if current.date == today:
+                    continue  # today's sitting may already be running
+                current.start_time = candidate.start_time
+                current.duration_seconds = candidate.duration_seconds
+                current.subject = candidate.subject
+                current.name = candidate.name
+                current.allowed_apps = candidate.allowed_apps
+                current.counted_apps = candidate.counted_apps
+                current.allowed_domains = candidate.allowed_domains
+                current.counted_domains = candidate.counted_domains
+                current.website_policy = candidate.website_policy
+                current.enabled = candidate.enabled
+                current.pdf_path = candidate.pdf_path
+                try:
+                    self.update_study_session(current)
+                except StudySessionDuplicate:
+                    continue
+                continue
+            clash = self.study_overlap(candidate)
+            if clash is not None:
+                notes.append(
+                    f"{day_text}: {candidate.start_time} {candidate.subject} "
+                    f"clashes with {clash.start_time} {clash.subject}"
+                )
+                continue
+            try:
+                self.add_study_session(candidate)
+                created += 1
+            except StudySessionDuplicate:
+                continue
+        return created, notes
+
     def get_study_file(self, subject: str) -> str | None:
         """The file he pointed this subject at, or None if he never has."""
         with self._lock:
@@ -533,17 +852,89 @@ class Database:
             ).fetchone()
         return str(row["resolved_path"]) if row else None
 
-    def set_study_file(self, subject: str, path: str, label: str = "") -> None:
-        """Remember one subject's file. The plan's own name rides along as a label."""
+    def set_study_file(
+        self,
+        subject: str,
+        path: str,
+        label: str = "",
+        *,
+        library_path: str | None = None,
+        source_path: str | None = None,
+        digest: str | None = None,
+    ) -> None:
+        """Remember one subject's file. The plan's own name rides along as a label.
+
+        `path` is what the reader opens: the library copy when there is one.
+        `library_path`, `source_path` and `digest` are additive v9 fields, so an
+        older build still reads `resolved_path` and finds the same document.
+        """
         with self._lock:
             self.conn.execute(
-                """INSERT INTO study_file_paths(subject,resolved_path,label,updated_at)
-                   VALUES(?,?,?,?) ON CONFLICT(subject) DO UPDATE SET
+                """INSERT INTO study_file_paths(subject,resolved_path,label,
+                   library_path,source_path,digest,updated_at)
+                   VALUES(?,?,?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET
                    resolved_path=excluded.resolved_path, label=excluded.label,
+                   library_path=COALESCE(excluded.library_path, study_file_paths.library_path),
+                   source_path=COALESCE(excluded.source_path, study_file_paths.source_path),
+                   digest=COALESCE(excluded.digest, study_file_paths.digest),
                    updated_at=excluded.updated_at""",
-                (str(subject), str(path), str(label), utcnow_iso()),
+                (str(subject), str(path), str(label),
+                 None if library_path is None else str(library_path),
+                 None if source_path is None else str(source_path),
+                 digest, utcnow_iso()),
             )
             self.conn.commit()
+
+    def study_file_info(self, subject: str) -> dict | None:
+        """Everything stored about one subject's document, or None."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM study_file_paths WHERE subject=?", (str(subject),)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def study_library_paths(self) -> list[str]:
+        """Every library copy the database knows about."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT library_path FROM study_file_paths WHERE library_path IS NOT NULL"
+            ).fetchall()
+        return [str(row["library_path"]) for row in rows if row["library_path"]]
+
+    def move_study_progress(self, old_path: str, new_path: str) -> bool:
+        """Carry the page he stopped at from one copy of a file to another.
+
+        Used when an older profile's picked path is copied into the library: the
+        progress row follows the document instead of being orphaned.
+        """
+        if str(old_path) == str(new_path):
+            return False
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM study_progress WHERE pdf_path=?", (str(old_path),)
+            ).fetchone()
+            if row is None:
+                return False
+            existing = self.conn.execute(
+                "SELECT * FROM study_progress WHERE pdf_path=?", (str(new_path),)
+            ).fetchone()
+            if existing is None:
+                self.conn.execute(
+                    "UPDATE study_progress SET pdf_path=? WHERE pdf_path=?",
+                    (str(new_path), str(old_path)),
+                )
+            else:
+                # Both exist: keep the furthest page, drop the duplicate row.
+                keep = max(int(existing["last_page"]), int(row["last_page"]))
+                self.conn.execute(
+                    "UPDATE study_progress SET last_page=?, updated_at=? WHERE pdf_path=?",
+                    (keep, utcnow_iso(), str(new_path)),
+                )
+                self.conn.execute(
+                    "DELETE FROM study_progress WHERE pdf_path=?", (str(old_path),)
+                )
+            self.conn.commit()
+            return True
 
     def get_study_activity(self, session_key: str) -> dict[str, int]:
         """Seconds per classification for one sitting (zeros when new)."""

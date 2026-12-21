@@ -271,6 +271,84 @@ async function main() {
         Boolean(withoutIcon) && withoutIcon.favicon === "",
         withoutIcon ? JSON.stringify(withoutIcon.favicon) : "no message");
 
+  // ---------------------------------------------------------------- case 6
+  // A study sitting's website setting. Three explicit choices, and the policy
+  // is never inferred from an empty list: an empty allow-list under "allowlist"
+  // means no site is allowed, which is not the same as "open".
+  function decision(domain) {
+    let answer = null;
+    messageListener({ type: "GET_DECISION", domain }, {}, (response) => { answer = response; });
+    return answer;
+  }
+  const studyState = (overrides) => ({
+    type: "STUDY_STATE", active: true, subject: "منطق",
+    allowed_domains: [], counted_domains: [], on_break: false, ...overrides,
+  });
+
+  // 1. Block all: everything is outside the list.
+  live.deliver(studyState({ website_policy: "block_all" }));
+  await settle();
+  const blockedAll = decision("www.youtube.com");
+  check("block all blocks an ordinary site", blockedAll.blocked === true,
+        JSON.stringify(blockedAll));
+  check("...and the popup can say why", blockedAll.reason === "STUDY_SESSION", blockedAll.reason);
+  check("...naming the subject", /منطق/.test(blockedAll.message), blockedAll.message);
+  check("block all also blocks a site that would otherwise be fine",
+        decision("khanacademy.org").blocked === true,
+        JSON.stringify(decision("khanacademy.org")));
+
+  // 2. Only the allowed websites: the list is the whole answer.
+  live.deliver(studyState({
+    website_policy: "allowlist", allowed_domains: ["khanacademy.org"],
+  }));
+  await settle();
+  check("a site on the allowed list is allowed",
+        decision("khanacademy.org").blocked === false,
+        JSON.stringify(decision("khanacademy.org")));
+  check("a subdomain of an allowed site is allowed",
+        decision("sub.khanacademy.org").blocked === false,
+        JSON.stringify(decision("sub.khanacademy.org")));
+  check("a site off the allowed list is blocked",
+        decision("www.youtube.com").blocked === true,
+        JSON.stringify(decision("www.youtube.com")));
+
+  // ...and an empty list under "allowlist" allows nothing (not "open").
+  live.deliver(studyState({ website_policy: "allowlist", allowed_domains: [] }));
+  await settle();
+  check("an empty allowed list allows no site at all",
+        decision("www.youtube.com").blocked === true,
+        JSON.stringify(decision("www.youtube.com")));
+
+  // 3. Open internet: study mode adds no restriction of its own.
+  live.deliver(studyState({ website_policy: "open" }));
+  await settle();
+  check("open internet leaves the web alone",
+        decision("www.youtube.com").blocked === false,
+        JSON.stringify(decision("www.youtube.com")));
+
+  // A break releases the list under either restrictive policy.
+  live.deliver(studyState({ website_policy: "block_all", on_break: true }));
+  await settle();
+  check("a break releases the website setting",
+        decision("www.youtube.com").blocked === false,
+        JSON.stringify(decision("www.youtube.com")));
+
+  // An older agent sends only website_mode; it maps onto the two policies.
+  live.deliver({
+    type: "STUDY_STATE", active: true, subject: "منطق",
+    allowed_domains: [], counted_domains: [], website_mode: "unrestricted",
+  });
+  await settle();
+  check("an older agent's \"unrestricted\" reads as open internet",
+        decision("www.youtube.com").blocked === false,
+        JSON.stringify(decision("www.youtube.com")));
+
+  live.deliver({ type: "STUDY_STATE", active: false });
+  await settle();
+  check("with no sitting running, a usage rule answers again",
+        decision("www.youtube.com").reason !== "STUDY_SESSION",
+        decision("www.youtube.com").reason);
+
   if (failures.length) {
     console.error(`\n${failures.length} failure(s):`);
     for (const failure of failures) console.error(`  - ${failure}`);

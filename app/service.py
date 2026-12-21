@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import zipfile
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -47,7 +48,13 @@ from app.core.rules.engine import RuleEngine
 from app.core.rules.matcher import normalize_executable
 from app.core.rules.models import Rule
 from app.core.study.importer import ImportResult, import_study_plan
-from app.core.study.models import StudySession
+from app.core.study.library import LibraryError, StudyLibrary
+from app.core.study.models import (
+    RECURRENCE_WEEKLY,
+    StudyMode,
+    StudySchedule,
+    StudySession,
+)
 from app.core.study.policy import AllowlistPolicy
 from app.core.study.pomodoro import (
     PomodoroConfig,
@@ -72,12 +79,22 @@ from app.core.security import BypassWatch, LifecycleAudit, UsageFloor, floor_pat
 from app.core.timeutils import local_day_str
 from app.core.tracking.tracker import Tracker
 from app.core.types import Mode, RuleState
-from app.database.db import Database, DatabaseError, StudySessionDuplicate
+from app.database.db import (
+    Database,
+    DatabaseError,
+    StudyOverlap,
+    StudySessionDuplicate,
+)
 from app.ipc.bridge import AgentBridge
 from app.ipc.server import IpcServer, port_in_use
 from app.windows.watchdog import WatchdogResult, WatchdogScheduler
 
 log = logging.getLogger(__name__)
+
+#: How far ahead a weekly schedule is materialised into dated sittings. Eight
+#: weeks: long enough that a holiday never leaves the plan empty, short enough
+#: that editing a rule does not rewrite a year of rows.
+STUDY_HORIZON_DAYS = 56
 
 
 @dataclass
@@ -505,11 +522,23 @@ class AgentService:
                     ),
                 ),
                 notifier=notifier,
+                web_connected=lambda: bool(
+                    getattr(self.bridge.browsers, "connected_count", lambda: 0)()
+                ),
             )
             self.monitor.set_study_machine(self.study)
+            # The browser learns the sitting's website list from the same tick
+            # that drives everything else; it asks for a plain dict.
+            self.bridge.set_study_provider(self.study_state)
             self.monitor.set_web_state_provider(self.bridge.web_state)
             self.monitor.set_tick_hook(lambda report: self.bridge.on_tick(report.outcomes))
             self.monitor.set_pause_provider(self.pause_ctl)
+            # Keep every weekly rule's horizon full. Cheap and idempotent: it
+            # only creates the dates that are missing.
+            try:
+                self.sync_study_schedules()
+            except Exception:  # noqa: BLE001 - a broken schedule must not stop the agent
+                log.warning("Could not refresh the study schedules.", exc_info=True)
 
             # Phase 7: runtime bypass observation (silent extension, etc.).
             silence_seconds = float(
@@ -757,8 +786,45 @@ class AgentService:
         self.pause_ctl.resume()
 
     def backup(self) -> Path | None:
+        """Snapshot the database, then the study documents beside it.
+
+        The database alone is not a backup of a study plan: its rows point at
+        PDFs in the library, and a restore that brings the rows back without the
+        documents leaves every sitting unopenable. The snapshot is one zip
+        holding the database copy and the library, so the two can never be
+        restored a version apart.
+        """
         assert self.db is not None
-        return self.db.backup(profile_dir() / "backups")
+        target = self.db.backup(profile_dir() / "backups")
+        if target is None:
+            return None
+        self._archive_study_documents(target)
+        return target
+
+    def _archive_study_documents(self, db_copy: Path) -> Path | None:
+        """Write `timemanager-<stamp>-study.zip` next to the database copy."""
+        library = self.study_library()
+        files = library.files()
+        if not files:
+            return None
+        stamp = db_copy.stem.replace("timemanager-", "")
+        archive = db_copy.with_name(f"timemanager-{stamp}-study.zip")
+        try:
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+                bundle.write(db_copy, db_copy.name)
+                for path in files:
+                    bundle.write(path, f"study/{path.name}")
+        except OSError:
+            log.warning("Could not write the study backup archive.", exc_info=True)
+            return None
+        # Keep the same number of snapshots as the database keeps.
+        archives = sorted(archive.parent.glob("timemanager-*-study.zip"))
+        for old in archives[:-7]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        return archive
 
     def ipc_listening_port(self) -> int | None:
         """The port the browser link is actually on right now, or None."""
@@ -904,6 +970,161 @@ class AgentService:
         if self.db is not None:
             self.db.set_setting("study_away_pause_seconds", max(0, int(seconds)))
 
+    def study_mode(self) -> StudyMode:
+        """Strict close or Overlay. Absent setting reads as Strict close."""
+        if self.db is None:
+            return StudyMode.STRICT_CLOSE
+        return StudyMode.parse(self.db.get_setting("study_mode", StudyMode.STRICT_CLOSE.value))
+
+    def set_study_mode(self, mode: StudyMode | str) -> None:
+        if self.db is not None:
+            self.db.set_setting("study_mode", StudyMode.parse(mode).value)
+
+    def study_library(self) -> StudyLibrary:
+        """The private folder the study PDFs live in (inside the profile)."""
+        return StudyLibrary(Path(profile_dir()) / "study")
+
+    def set_study_file(self, subject: str, path: str, label: str = "") -> str:
+        """Copy a chosen PDF into the library and remember it for the subject.
+
+        Returns the path the reader should open (the library copy). Raises
+        LibraryError with a readable sentence when the file cannot be used, so
+        the caller can say why instead of opening nothing.
+        """
+        if self.db is None:
+            raise RuntimeError("The agent is not running.")
+        library = self.study_library()
+        copy = library.import_pdf(path)
+        previous = self.db.get_study_file(subject)
+        self.db.set_study_file(
+            subject, str(copy.path), label,
+            library_path=str(copy.path),
+            source_path=str(copy.source),
+            digest=copy.digest,
+        )
+        if previous and str(previous) != str(copy.path):
+            # The page he stopped at belongs to the document, not to the path.
+            self.db.move_study_progress(str(previous), str(copy.path))
+        self._sync_schedules_for_subject(subject, str(copy.path))
+        return str(copy.path)
+
+    def adopt_study_file(self, subject: str) -> str | None:
+        """Make sure a subject's stored file is a library copy; returns its path.
+
+        Older profiles hold the path the user picked. The first time such a
+        path is needed it is copied in, and the stored path plus the page
+        progress move to the copy. A file that is gone stays as it is: the
+        reader reports it, and nothing is deleted behind his back.
+        """
+        if self.db is None:
+            return None
+        info = self.db.study_file_info(subject)
+        if not info:
+            return None
+        if info.get("library_path"):
+            return str(info["resolved_path"])
+        path = str(info.get("resolved_path") or "")
+        if not path or not Path(path).is_file():
+            return path or None
+        try:
+            copy = self.study_library().import_pdf(path)
+        except LibraryError:
+            return path
+        self.db.set_study_file(
+            subject, str(copy.path), str(info.get("label") or ""),
+            library_path=str(copy.path), source_path=str(copy.source),
+            digest=copy.digest,
+        )
+        self.db.move_study_progress(path, str(copy.path))
+        self._sync_schedules_for_subject(subject, str(copy.path))
+        return str(copy.path)
+
+    # ------------------------------------------------------ study schedules
+    def save_study_schedule(self, schedule: StudySchedule) -> tuple[int, int, list[str]]:
+        """Create or update a schedule and refresh the sittings it generates.
+
+        Returns (schedule_id, sittings_created, notes). Nothing already started
+        is touched: the rule changing today cannot unsit yesterday.
+        """
+        if self.db is None:
+            raise RuntimeError("The agent is not running.")
+        if schedule.id is None:
+            schedule.id = self.db.add_study_schedule(schedule)
+        else:
+            self.db.update_study_schedule(schedule)
+        created, notes = self.sync_study_schedule(schedule)
+        return schedule.id, created, notes
+
+    def sync_study_schedule(self, schedule: StudySchedule) -> tuple[int, list[str]]:
+        assert self.db is not None and schedule.id is not None
+        path = self.db.get_study_file(schedule.subject) or ""
+        if not path:
+            # No document chosen yet: the sittings are still real, and the
+            # reader asks for the file when it is first needed. The placeholder
+            # keeps the plan's own convention (a document named after the
+            # subject) and passes the model's "must be a PDF" rule.
+            path = f"{schedule.subject}.pdf"
+        today = local_day_str(self.clock.local_now().astimezone())
+        return self.db.sync_study_schedule(
+            schedule, today=today, horizon_days=STUDY_HORIZON_DAYS, pdf_path=path,
+        )
+
+    def _sync_schedules_for_subject(self, subject: str, pdf_path: str) -> None:
+        """A subject's document changed: its generated sittings follow it."""
+        if self.db is None:
+            return
+        today = local_day_str(self.clock.local_now().astimezone())
+        for schedule in self.db.list_study_schedules(enabled_only=True):
+            if schedule.subject != subject or schedule.id is None:
+                continue
+            self.db.sync_study_schedule(
+                schedule, today=today, horizon_days=STUDY_HORIZON_DAYS, pdf_path=pdf_path,
+            )
+
+    def sync_study_schedules(self) -> int:
+        """Refresh every schedule's horizon; returns how many sittings it made."""
+        if self.db is None:
+            return 0
+        created = 0
+        for schedule in self.db.list_study_schedules(enabled_only=True):
+            if schedule.id is None:
+                continue
+            made, _notes = self.sync_study_schedule(schedule)
+            created += made
+        return created
+
+    def delete_study_schedule(self, schedule_id: int) -> int:
+        if self.db is None:
+            return 0
+        return self.db.delete_study_schedule(schedule_id)
+
+    def study_schedules(self) -> list[StudySchedule]:
+        if self.db is None:
+            return []
+        return self.db.list_study_schedules()
+
+    def study_state(self) -> dict | None:
+        """What the browser needs to know about the running sitting."""
+        if self.study is None:
+            return None
+        active = self.study.current()
+        if active is None:
+            return {"active": False}
+        interval = self.study.interval(active)
+        on_break = interval is not None and not interval.is_work
+        return {
+            "active": True,
+            "subject": active.session.subject,
+            "allowed_domains": list(active.session.allowed_domains),
+            "counted_domains": list(active.session.counted_domains),
+            "on_break": on_break,
+            "paused": active.paused,
+            # Named, never inferred from an empty list: the three-way setting
+            # the sitting carries (block_all / allowlist / open).
+            "website_policy": active.session.website_policy,
+            "remaining_seconds": active.remaining_seconds,
+        }
+
     def study_pomodoro(self) -> PomodoroConfig:
         if self.db is None:
             return PomodoroConfig()
@@ -1014,6 +1235,7 @@ class AgentService:
         duration_minutes: int | None = None,
         name: str | None = None,
         allowed_apps: list[str] | tuple[str, ...] | None = None,
+        allowed_domains: list[str] | tuple[str, ...] | None = None,
     ) -> list[str]:
         """Edit one sitting in place; returns problem keys, empty when saved.
 
@@ -1050,6 +1272,13 @@ class AgentService:
                 app for app in session.counted_apps
                 if normalize_executable(app) in keep
             )
+        if allowed_domains is not None:
+            domains = tuple(allowed_domains)
+            changes["allowed_domains"] = domains
+            # Same rule as the applications: a counted site has to be allowed.
+            changes["counted_domains"] = tuple(
+                host for host in session.counted_domains if host in domains
+            )
         if not changes:
             return []
 
@@ -1066,7 +1295,12 @@ class AgentService:
                                if app in updated.allowed_apps),
         )
         try:
-            self.db.update_study_session(updated)
+            # Overlap-checked: two sittings over the same minutes cannot both
+            # hold the allow-list, so the editor refuses rather than letting the
+            # runner pick one and leave the other invisible.
+            self.db.update_study_session_checked(updated)
+        except StudyOverlap:
+            return ["study.edit_overlap"]
         except StudySessionDuplicate:
             return ["study.edit_duplicate"]
         except DatabaseError:
@@ -1082,6 +1316,41 @@ class AgentService:
                 f"{old_key} -> {new_key}: totals and frozen time followed the row",
             )
         return []
+
+    def repeat_study_session(self, session_id: int, weekdays: list[int]) -> list[str]:
+        """Make a weekly rule out of one sitting and fill the horizon.
+
+        The sitting itself stays exactly as it is (it is history the moment it
+        starts); the rule produces the following weeks, and the sitting it came
+        from is adopted by the rule so editing the rule later updates it too.
+        """
+        if self.db is None:
+            return ["study.problem.missing"]
+        session = next(
+            (item for item in self.db.list_study_sessions() if item.id == session_id),
+            None,
+        )
+        if session is None:
+            return ["study.problem.missing"]
+        try:
+            schedule = StudySchedule(
+                subject=session.subject,
+                name=session.name,
+                start_time=session.start_time,
+                duration_seconds=session.duration_seconds,
+                recurrence=RECURRENCE_WEEKLY,
+                weekdays=tuple(weekdays),
+                start_date=session.date,
+                allowed_apps=session.allowed_apps,
+                counted_apps=session.counted_apps,
+                allowed_domains=session.allowed_domains,
+                counted_domains=session.counted_domains,
+                enabled=session.enabled,
+            )
+        except ValueError:
+            return ["study.repeat_weekdays"]
+        _schedule_id, _created, notes = self.save_study_schedule(schedule)
+        return ["study.repeat_clash"] if notes else []
 
     def delete_study_session(self, session_id: int) -> bool:
         if self.db is None:

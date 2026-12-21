@@ -101,6 +101,23 @@ class SessionRowWidget(QFrame):
         if row.active:
             self.state_chip.setText(self._chip_text())
 
+    def retranslate(self) -> None:
+        """The words this row owns, re-read after a language switch.
+
+        Rows are reused between refreshes (a plan of ninety sittings must not
+        rebuild a hundred widgets every tick), so the buttons created in
+        __init__ kept the language they were built in while the detail line,
+        rebuilt on refresh, switched. That is how an Arabic screen ended up
+        with "Edit" and "Delete" on it.
+        """
+        self.edit_button.setText(tr("study.edit"))
+        self.delete_button.setText(tr("study.delete"))
+        self.edited_chip.setText(tr("study.edited_badge"))
+        self.edited_chip.setToolTip(tr("study.edited_hint"))
+        self.focus_label.setToolTip(tr("study.focus_note"))
+        if self.state_chip.isVisible():
+            self.state_chip.setText(self._chip_text())
+
     def _chip_text(self) -> str:
         if self._waiting:
             return tr("study.waiting_short")
@@ -381,6 +398,9 @@ class SessionsPage(QWidget):
         for key, panel in self.panels.items():
             panel.title_label.setText(tr(f"study.group_{key}").upper())
         self.empty.set_texts(tr("study.empty"), tr("study.import"))
+        for rows in self.rows.values():
+            for widget in rows:
+                widget.retranslate()
         kind = getattr(self, "_ring_kind", "")
         if kind == "wait":
             self.ring.set_state(remaining=0, length=0, waiting=True, name="",

@@ -205,6 +205,26 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
     written.append(target)
     settings.close()
 
+    # One study sitting in the editor: the website list, its note, and the
+    # weekly repeat with the day chips. Rendered from the shipping dialog, so a
+    # packaged build proves it paints them.
+    try:
+        sittings = service.study_sessions()
+    except Exception:  # noqa: BLE001 - a demo profile with no plan is fine
+        sittings = []
+    if sittings:
+        from app.ui.qt.session_editor import SessionEditDialog
+
+        session_dialog = SessionEditDialog(sittings[0], lambda values: [], window)
+        session_dialog.repeat.setCurrentIndex(1)  # weekly: the chips are visible
+        session_dialog.resize(560, session_dialog.sizeHint().height())
+        session_dialog.show()
+        app.processEvents()
+        target = out / "session_editor.png"
+        session_dialog.grab().save(str(target))
+        written.append(target)
+        session_dialog.close()
+
     # The extension Help dialog behind the Browser extension panel's Help
     # button: the folder and the token are masked here (the token is a
     # machine secret: a screenshot must never carry a usable one).
@@ -289,6 +309,20 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
         settings_ar.grab().save(str(target))
         written.append(target)
         settings_ar.close()
+
+        if sittings:
+            from app.ui.qt.session_editor import SessionEditDialog
+
+            session_ar = SessionEditDialog(sittings[0], lambda values: [], window)
+            session_ar.repeat.setCurrentIndex(1)
+            session_ar.resize(session_ar.sizeHint())
+            session_ar.show()
+            app.processEvents()
+            session_ar.repaint()
+            target = out / "session_editor-ar.png"
+            session_ar.grab().save(str(target))
+            written.append(target)
+            session_ar.close()
 
         help_ar = ExtensionHelpDialog(service, parent=window)
         help_ar.resize(620, 560)

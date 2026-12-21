@@ -5,7 +5,15 @@ from __future__ import annotations
 from typing import TypeVar
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -177,9 +185,8 @@ class SegmentedControl(QWidget):
             button.setCursor(Qt.PointingHandCursor)
             # Never squeeze a chip below its own text: a form with one row too
             # many used to flatten this control into two unreadable slivers.
-            button.ensurePolished()
             button.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-            button.setMinimumHeight(button.sizeHint().height())
+            self._fit(button)
             self._group.addButton(button, index)
             self._values.append(value)
             self._buttons.append(button)
@@ -211,6 +218,31 @@ class SegmentedControl(QWidget):
     def set_labels(self, labels) -> None:
         for button, text in zip(self._buttons, labels):
             button.setText(text)
+            # A new language means new widths: re-fit, or Arabic clips inside
+            # the chip the English label sized.
+            self._fit(button)
+
+    @staticmethod
+    def _fit(button: QPushButton) -> None:
+        """Never let a chip shrink below its own text.
+
+        The chosen chip is bold (the stylesheet's :checked rule), and bold
+        Arabic is wider than the regular weight the size hint was measured
+        with, so the hint alone clipped the first letter off the chosen chip.
+        Reserve the bold width plus a couple of pixels of slack.
+        """
+        button.ensurePolished()
+        hint = button.sizeHint()
+        regular = QFontMetrics(button.font()).horizontalAdvance(button.text())
+        bold_font = QFont(button.font())
+        bold_font.setBold(True)
+        bold = QFontMetrics(bold_font).horizontalAdvance(button.text())
+        button.setMinimumWidth(hint.width() + max(0, bold - regular) + 6)
+        button.setMinimumHeight(hint.height())
+
+    def labels(self) -> list[str]:
+        """The chip texts, left to right, in the order they are shown."""
+        return [button.text() for button in self._buttons]
 
 
 class Glyph(QLabel):

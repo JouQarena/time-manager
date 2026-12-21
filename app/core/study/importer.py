@@ -22,11 +22,12 @@ Entry shape (every key is required except ``enabled``)::
      "counted_domains": [],
      "enabled": true}
 
-Two limits are reported rather than guessed at:
-
-* a ``WEEKLY`` entry cannot become a dated session, so it is reported;
-* a non-empty ``allowed_domains``/``counted_domains`` has no column in the
-  sessions table yet, so it is reported instead of being dropped silently.
+A ``WEEKLY`` entry carries ``weekdays`` (ISO 1-7, Monday first) and its
+``one_time_date`` is the first date it may fall on; it becomes a schedule and
+its dated sittings for the next horizon. A ``ONCE`` entry is a single dated
+sitting. ``allowed_domains``/``counted_domains`` are the sitting's website
+allow-list: an empty list means the web is unrestricted, which is what every
+entry written before the list existed says.
 
 Top-level metadata (``app``, ``record``, ``note_ar``, ``note_en``, ``pace``) is
 not imported and is not an error.
@@ -37,14 +38,15 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from app.core.study.models import StudySession
+from app.core.study.models import StudySchedule, StudySession
 
 FORMAT = "instinct-study-plan/1"
 
 #: Keys an entry may carry. Anything else is reported, never dropped.
 ENTRY_KEYS = frozenset({
     "name", "subject", "pdf_path", "start_time", "duration_seconds",
-    "recurrence", "one_time_date", "allowed_apps", "allowed_domains",
+    "recurrence", "one_time_date", "weekdays", "end_date",
+    "allowed_apps", "allowed_domains",
     "counted_apps", "counted_domains", "enabled",
 })
 
@@ -84,6 +86,7 @@ class PlanImport:
     """What the document contains, read in full before anything is written."""
 
     sessions: tuple[StudySession, ...] = ()
+    schedules: tuple["StudySchedule", ...] = ()
     problems: tuple[PlanProblem, ...] = ()
     overlaps: tuple[str, ...] = ()  # readable, but two sittings share a minute
 
@@ -105,6 +108,7 @@ class ImportResult:
     skipped_existing: int = 0
     problems: tuple[PlanProblem, ...] = ()
     overlaps: tuple[str, ...] = ()
+    schedules_imported: int = 0
 
     @property
     def ok(self) -> bool:
@@ -152,6 +156,7 @@ def parse_study_plan(text: str) -> PlanImport:
         ),))
 
     sessions: list[StudySession] = []
+    schedules: list[StudySchedule] = []
     problems: list[PlanProblem] = []
     seen: dict[tuple, int] = {}
     for position, entry in enumerate(raw_entries, start=1):
@@ -160,6 +165,13 @@ def parse_study_plan(text: str) -> PlanImport:
             problems.append(problem)
             continue
         assert session is not None
+        if str(entry.get("recurrence") or "ONCE").upper() == "WEEKLY":
+            schedule, schedule_problem = _read_schedule(position, entry, session)
+            if schedule_problem is not None:
+                problems.append(schedule_problem)
+                continue
+            assert schedule is not None
+            schedules.append(schedule)
         identity = (session.date, session.start_time, session.subject, session.name)
         if identity in seen:
             problems.append(PlanProblem(
@@ -173,7 +185,8 @@ def parse_study_plan(text: str) -> PlanImport:
 
     overlaps = _overlaps(sessions)
     return PlanImport(
-        sessions=tuple(sessions), problems=tuple(problems), overlaps=overlaps,
+        sessions=tuple(sessions), schedules=tuple(schedules),
+        problems=tuple(problems), overlaps=overlaps,
     )
 
 
@@ -196,11 +209,27 @@ def import_study_plan(db, text: str) -> ImportResult:
             skipped += 1
             continue
         imported += 1
+
+    # A weekly entry is stored as the rule, and its sittings are the rule's
+    # output: the anchor date's sitting is already inserted above, and the
+    # sync fills the horizon from there.
+    schedules = 0
+    for schedule in plan.schedules:
+        schedule_id = db.add_study_schedule(schedule)
+        schedule.id = schedule_id
+        anchor = schedule.start_date
+        db.sync_study_schedule(
+            schedule, today=anchor, horizon_days=56,
+            pdf_path=(plan.sessions[0].pdf_path if plan.sessions else schedule.name),
+        )
+        schedules += 1
+
     return ImportResult(
         total=plan.count,
         imported=imported,
         skipped_existing=skipped,
         overlaps=plan.overlaps,
+        schedules_imported=schedules,
     )
 
 
@@ -222,22 +251,19 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
         )
 
     recurrence = str(entry.get("recurrence") or "").strip().upper()
-    if recurrence != "ONCE":
+    if recurrence not in ("ONCE", "WEEKLY"):
         shown = recurrence or "missing"
         return None, PlanProblem(
             position, name,
-            f"recurrence is {shown}; this build stores dated sessions, so only ONCE can be imported",
+            f"recurrence is {shown}; a plan entry repeats ONCE or WEEKLY",
             key="study.problem.recurrence", params=(("value", shown),),
         )
-
-    for key in ("allowed_domains", "counted_domains"):
-        values = entry.get(key) or []
-        if values:
-            return None, PlanProblem(
-                position, name,
-                f"{key} lists websites, and a session here has no website allow-list yet",
-                key="study.problem.domains", params=(("field", key),),
-            )
+    if recurrence == "WEEKLY" and not (entry.get("weekdays") or ()):
+        return None, PlanProblem(
+            position, name,
+            "a WEEKLY entry needs weekdays (1-7, Monday first)",
+            key="study.problem.weekdays",
+        )
 
     missing = [key for key in ("subject", "pdf_path", "start_time",
                                "duration_seconds", "one_time_date") if not entry.get(key)]
@@ -257,6 +283,8 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
             pdf_path=str(entry["pdf_path"]),
             allowed_apps=tuple(entry.get("allowed_apps") or ()),
             counted_apps=tuple(entry.get("counted_apps") or ()),
+            allowed_domains=tuple(entry.get("allowed_domains") or ()),
+            counted_domains=tuple(entry.get("counted_domains") or ()),
             enabled=bool(entry.get("enabled", True)),
         )
         # Remember the plan entry this row came from, so an edit later can be
@@ -268,6 +296,32 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
             position, name, str(exc), key=key, params=params,
         )
     return session, None
+
+
+def _read_schedule(
+    position: int, entry: dict, session: StudySession
+) -> tuple[StudySchedule | None, PlanProblem | None]:
+    """The weekly rule behind a WEEKLY entry, anchored on its first date."""
+    try:
+        schedule = StudySchedule(
+            subject=session.subject,
+            name=session.name,
+            start_time=session.start_time,
+            duration_seconds=session.duration_seconds,
+            recurrence="WEEKLY",
+            weekdays=tuple(entry.get("weekdays") or ()),
+            start_date=session.date,
+            end_date=str(entry["end_date"]) if entry.get("end_date") else None,
+            allowed_apps=session.allowed_apps,
+            counted_apps=session.counted_apps,
+            allowed_domains=session.allowed_domains,
+            counted_domains=session.counted_domains,
+            enabled=session.enabled,
+        )
+    except (ValueError, TypeError) as exc:
+        key, params = _model_problem(str(exc))
+        return None, PlanProblem(position, session.name, str(exc), key=key, params=params)
+    return schedule, None
 
 
 #: The model's fixed validation messages, mapped to catalog keys so the

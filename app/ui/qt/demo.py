@@ -78,6 +78,33 @@ def demo_db(path: str | Path) -> Path:
                        created_at=f"{day}T15:07:03+00:00")
     db.log_enforcement(ids["yt"], day, "BLOCK_WEBSITE", "NORMAL", "EXECUTED",
                        "rule pushed to browser", created_at=f"{day}T15:31:48+00:00")
+
+    # Two study sittings and one weekly rule, so the sessions screen and the
+    # session editor have something real to paint (the packaged build renders
+    # both from these rows).
+    from app.core.study.models import StudySchedule, StudySession
+
+    db.add_study_session(StudySession(
+        date=day, start_time="16:00", duration_seconds=60 * 60,
+        subject="منطق", name="منطق · صفحة 41 لصفحة 62", pdf_path="المنطق.pdf",
+        allowed_apps=("timemanagertray.exe",), counted_apps=("timemanagertray.exe",),
+        allowed_domains=("khanacademy.org",), counted_domains=("khanacademy.org",),
+        website_policy="allowlist",
+    ))
+    db.add_study_session(StudySession(
+        date=day, start_time="18:00", duration_seconds=45 * 60,
+        subject="فيزياء", name="فيزياء · صفحة 12 لصفحة 30", pdf_path="الفيزياء.pdf",
+        allowed_apps=("timemanagertray.exe",), counted_apps=("timemanagertray.exe",),
+    ))
+    rule = StudySchedule(
+        subject="منطق", name="منطق · مراجعة أسبوعية", start_time="20:00",
+        duration_seconds=60 * 60, weekdays=(2, 4), start_date=day,
+        allowed_apps=("timemanagertray.exe",),
+        allowed_domains=("khanacademy.org",),
+        website_policy="allowlist",
+    )
+    rule.id = db.add_study_schedule(rule)
+    db.sync_study_schedule(rule, today=day, horizon_days=14, pdf_path="المنطق.pdf")
     db.close()
     return path
 

@@ -184,7 +184,13 @@ def test_the_cover_lifts_on_a_break_and_on_the_session_end(db):
     assert runner.blocked() is None
 
 
-def test_a_paused_session_covers_nothing(db):
+def test_a_paused_session_keeps_enforcing(db):
+    """Away freezes the clock, not the rule.
+
+    The sitting used to release everything the moment it paused for absence,
+    which meant walking away for two minutes reopened the whole machine. He
+    asked for the opposite: the clock stops, the allow-list holds.
+    """
     db.add_study_session(session())
     clock = FakeClock(datetime(2026, 12, 21, 16, 0))
     runner = machine(db, clock)
@@ -192,7 +198,11 @@ def test_a_paused_session_covers_nothing(db):
     clock.advance(130)
     paused = runner.tick(snapshot((10, "discord.exe"), foreground=10, idle_seconds=900))
     assert paused.phase is SessionPhase.PAUSED
-    assert paused.block is None
+    assert paused.block is not None and paused.block.pid == 10
+    # ...and the clock really did stop: the same remaining time two ticks on.
+    clock.advance(60)
+    still = runner.tick(snapshot((10, "discord.exe"), foreground=10, idle_seconds=900))
+    assert still.active.remaining_seconds == paused.active.remaining_seconds
 
 
 def test_the_cover_says_how_much_is_left(db):

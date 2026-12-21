@@ -52,7 +52,13 @@ from app.core.study.activity import (
     classify,
 )
 from app.core.study.blocker import BlockTarget, blocked_target
-from app.core.study.models import StudyPauseState, StudySession
+from app.core.study.models import (
+    WEBSITE_OPEN,
+    StudyMode,
+    StudyPauseState,
+    StudySession,
+)
+from app.core.security.bypass import SUPPORTED_BROWSER_EXES as BROWSER_EXES
 from app.core.study.policy import AllowlistPolicy
 from app.core.study.pomodoro import IntervalKind, PomodoroConfig, PomodoroInterval, interval_at
 from app.core.timeutils import local_day_str
@@ -246,7 +252,9 @@ class StudySessionMachine:
         presence_seconds: int = 300,
         activity_flush_seconds: int = 15,
         away_pause_seconds: int | None = None,
-        block_instead_of_close: bool = True,
+        web_connected=None,
+        mode: StudyMode | str | None = None,
+        block_instead_of_close: bool | None = None,
     ) -> None:
         self._db = db
         self._clock = clock
@@ -257,10 +265,20 @@ class StudySessionMachine:
         self._presence = max(30, int(presence_seconds))
         self._flush_every = max(1, int(activity_flush_seconds))
         self._pause_after = away_pause_seconds  # None = read the setting
-        #: Cover the offending app instead of terminating it. He asked for
-        #: preventing rather than killing; closing stays available for the
-        #: weekly rules, which this machine does not touch.
-        self._block_instead_of_close = bool(block_instead_of_close)
+        #: None = read `study_mode` from the database on every tick, so a change
+        #: in Settings takes effect on the next tick instead of at the next
+        #: start. Tests pin it by passing a mode.
+        #:
+        #: `block_instead_of_close` is the older spelling of the same choice,
+        #: kept so a caller that still passes it keeps its meaning: True was
+        #: "cover the app" (Overlay), False was "close it" (Strict close).
+        if block_instead_of_close is not None:
+            mode = StudyMode.OVERLAY if block_instead_of_close else StudyMode.STRICT_CLOSE
+        self._mode_override = StudyMode.parse(mode) if mode is not None else None
+        #: True when the browser extension is connected and can enforce a
+        #: website setting. None means "assume it is": a study sitting must not
+        #: start closing browsers because a caller did not say.
+        self._web_connected = web_connected
         self._blocked_key: str | None = None
         self._block: BlockTarget | None = None
         self._phase: SessionPhase | None = None  # None = nothing observed yet
@@ -284,6 +302,29 @@ class StudySessionMachine:
 
     def states(self) -> dict[str, StudyPauseState]:
         return self._db.list_study_states()
+
+    def web_connected(self) -> bool:
+        """Can the extension enforce a website setting right now?"""
+        if self._web_connected is None:
+            return True
+        try:
+            return bool(self._web_connected())
+        except Exception:  # noqa: BLE001 - a broken probe must not stop a tick
+            return True
+
+    @staticmethod
+    def _browsers(snapshot: SystemSnapshot) -> tuple[ProcessInfo, ...]:
+        """Browser processes the study policy had left alone."""
+        return tuple(
+            process for process in snapshot.processes
+            if process.exe.lower() in BROWSER_EXES
+        )
+
+    def mode(self) -> StudyMode:
+        """How an app outside the allow-list is dealt with, right now."""
+        if self._mode_override is not None:
+            return self._mode_override
+        return StudyMode.parse(self._db.get_setting("study_mode", StudyMode.STRICT_CLOSE.value))
 
     def pomodoro_config(self) -> PomodoroConfig:
         return PomodoroConfig.from_settings(self._db.get_setting)
@@ -453,15 +494,30 @@ class StudySessionMachine:
             self._forget_break_end(active)
 
         # --- the allow-list -------------------------------------------------
+        # Two things release it, and only two: a pomodoro break (the apps are
+        # open on purpose, and the screen says so) and the wait after one (he
+        # has not pressed continue yet). An absence pause does NOT release it:
+        # he asked for the clock to stop while he is away and the rule to hold,
+        # so a sitting paused at 20 minutes still closes what it would have
+        # closed, and picks the clock up again when he is back.
         to_close: tuple[ProcessInfo, ...] = ()
         protected: tuple[tuple[ProcessInfo, str], ...] = ()
         block: BlockTarget | None = None
-        if phase is SessionPhase.ACTIVE and (interval is None or interval.is_work):
+        on_break = interval is not None and not interval.is_work
+        enforcing = not active.waiting and not on_break
+        if enforcing:
             decision = self._policy.decide(
                 snapshot, allowed_apps=active.session.allowed_apps
             )
+            # A sitting that restricts websites needs the extension to do it.
+            # Without the extension the restriction cannot be enforced, so the
+            # browser is closed for the length of the sitting: "open internet"
+            # is the only setting that leaves the browser alone.
+            if active.session.website_policy != WEBSITE_OPEN and not self.web_connected():
+                decision = decision.with_extra_targets(self._browsers(snapshot))
             protected = decision.protected
-            if self._block_instead_of_close:
+            mode = self.mode()
+            if mode is StudyMode.OVERLAY:
                 block = blocked_target(
                     snapshot, decision,
                     subject=active.session.subject,
@@ -472,14 +528,14 @@ class StudySessionMachine:
                 )
                 self._note_block(block)
             else:
+                self._note_block(None)
                 to_close = decision.to_close
                 if self._closer is not None and decision.pids_to_close:
                     self._closer.request(0, active.session.subject,
                                          decision.pids_to_close, now_mono)
         else:
-            # Paused, waiting, or on a break: nothing is closed and nothing is
-            # covered while he is away from the session, and anything in
-            # flight is cancelled.
+            # A break, or the wait after one: nothing is closed and nothing is
+            # covered, and anything in flight is cancelled.
             self._cancel_pending()
             self._note_block(None)
         closed = self._poll_closer()

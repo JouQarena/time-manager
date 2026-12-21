@@ -23,11 +23,14 @@ export const INBOUND_TYPES = {
   WELCOME: "WELCOME",
   BLOCK_DECISION: "BLOCK_DECISION",
   RULE_UPDATE: "RULE_UPDATE",
+  STUDY_STATE: "STUDY_STATE",
   PING: "PING",
   ERROR: "ERROR",
 };
 
 export const BLOCK_REASONS = {
+  // A study sitting's website list: not a usage rule, and the popup says so.
+  STUDY_SESSION: "STUDY_SESSION",
   DAILY_LIMIT_REACHED: "DAILY_LIMIT_REACHED",
   SESSION_LIMIT_REACHED: "SESSION_LIMIT_REACHED",
   SCHEDULE_BLOCKED: "SCHEDULE_BLOCKED",
@@ -134,6 +137,41 @@ export function parseAgentMessage(raw) {
   }
   if (!message || typeof message !== "object" || typeof message.type !== "string") return null;
   return message;
+}
+
+/**
+ * Normalize a STUDY_STATE message into what the worker enforces.
+ *
+ * The allow-list is a list of hosts. An empty list with `active: true` means
+ * "this sitting restricts applications but not websites", which must NOT block
+ * the web: that is the behaviour of every sitting stored before this existed.
+ */
+export function parseStudyState(message) {
+  if (!message || message.type !== "STUDY_STATE") return null;
+  const active = message.active === true;
+  const domains = (list) => (Array.isArray(list) ? list : [])
+    .filter((item) => typeof item === "string" && item.trim())
+    .map((item) => item.trim().toLowerCase());
+  // The policy is explicit when the agent sends it, and it is never inferred
+  // from an empty list: an empty allow-list under "allowlist" means no site is
+  // allowed, which is not the same as "open". An older agent sends only
+  // website_mode, and its two states map onto the two restrictive policies.
+  const policy = ["block_all", "allowlist", "open"].includes(message.website_policy)
+    ? message.website_policy
+    : message.website_mode === "unrestricted" ? "open"
+    : message.website_mode === "allowlist" ? "allowlist"
+    : "block_all";
+  return {
+    active,
+    subject: typeof message.subject === "string" ? message.subject : "",
+    allowed: domains(message.allowed_domains),
+    counted: domains(message.counted_domains),
+    websitePolicy: policy,
+    onBreak: message.on_break === true,
+    paused: message.paused === true,
+    remainingSeconds:
+      typeof message.remaining_seconds === "number" ? message.remaining_seconds : null,
+  };
 }
 
 /** Normalize `website_rules` from WELCOME/RULE_UPDATE into a Map by domain. */

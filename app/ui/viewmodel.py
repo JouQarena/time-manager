@@ -8,7 +8,7 @@ without a display. The Qt layer in `app/ui/qt/` only paints these values.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, replace, replace
 from datetime import datetime, timedelta
 
 from app.core.types import Action, Mode, RuleState, RuleType
@@ -810,6 +810,15 @@ def sessions_view(snapshot, now: datetime | None = None) -> SessionsView:
                 past.append(row)
         else:
             upcoming.append(row)
+
+    # A row that is not today has to say which day it is: a weekly rule puts
+    # four sittings in the upcoming list with the same time and the same name,
+    # and without the date they read as four copies of one row.
+    def _with_day(row):
+        return replace(row, time_label=f"{row.day_label} · {row.time_label}")
+
+    upcoming = [_with_day(row) for row in upcoming]
+    past = [_with_day(row) for row in past]
 
     past.reverse()  # most recent first: history reads backwards
     view = SessionsView(

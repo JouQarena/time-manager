@@ -28,6 +28,7 @@ import {
   imageDataUrl,
   parseAgentMessage,
   parseRules,
+  parseStudyState,
 } from "../shared/protocol.js";
 import { getSettings, markConnected, saveSettings, socketUrl } from "../shared/settings.js";
 import { domainFromUrl, domainMatches } from "../shared/normalize.js";
@@ -47,6 +48,9 @@ const state = {
   theme: "",
   enabled: true,
   rules: new Map(), // domain -> rule payload
+  //: The study sitting's website allow-list (see parseStudyState). null when no
+  //: sitting is running, which is the same as "no restriction".
+  study: null,
   decisions: new Map(), // domain -> {blocked, reason, message, reset_at}
   tabId: null,
   tabDomain: "",
@@ -235,6 +239,7 @@ function handleAgentMessage(raw) {
       state.theme = typeof message.theme === "string" ? message.theme : "";
       state.reconnectDelay = RECONNECT_MIN_MS;
       state.rules = parseRules(message.website_rules);
+      state.study = null; // the agent re-sends it on the next tick
       markConnected();
       clearTimeout(state.helloDeadline);
       startHeartbeat();
@@ -245,6 +250,13 @@ function handleAgentMessage(raw) {
     case "RULE_UPDATE":
       state.rules = parseRules(message.website_rules);
       pushDecisionsToTabs();
+      break;
+    case "STUDY_STATE":
+      state.study = parseStudyState(message);
+      // The subject and the remaining time change the popup's own line, so the
+      // tabs and the badge both get the new answer at once.
+      pushDecisionsToTabs();
+      broadcastBadge();
       break;
     case "BLOCK_DECISION":
       applyDecision(message);
@@ -302,9 +314,42 @@ function pushDecisionsToTabs() {
   broadcastBadge();
 }
 
+/**
+ * The study sitting's answer for this domain, or null when it has none.
+ *
+ * While a sitting runs with a website list, the list is the whole answer: a
+ * site on it is allowed even if a usage rule would have blocked it, and a site
+ * off it is blocked even if no rule mentions it. A break releases the list for
+ * its length, exactly as the desktop releases the applications, and a sitting
+ * with no website list says nothing at all.
+ */
+function studyDecisionFor(domain) {
+  const study = state.study;
+  if (!study || !study.active) return null;
+  if (study.onBreak) return null;
+  // "open" means study mode adds no website restriction of its own; an
+  // ordinary site rule still applies, which is why this returns null rather
+  // than an allow.
+  if (study.websitePolicy === "open") return null;
+  // "block_all": every site is outside the list. "allowlist": only the listed
+  // hosts are inside it (an empty list allows nothing).
+  if (study.websitePolicy === "allowlist"
+      && study.allowed.some((host) => domainMatches(host, domain))) return null;
+  return {
+    domain,
+    blocked: true,
+    reason: "STUDY_SESSION",
+    message: study.subject ? `Study: ${study.subject}` : "Study session",
+    resetAt: "",
+    study: true,
+  };
+}
+
 /** Best answer we can give a page right now (cached rules, never blocking). */
 function decisionFor(domain) {
   if (!domain) return { domain: "", blocked: false, reason: "UNBLOCKED", message: "", resetAt: "" };
+  const study = studyDecisionFor(domain);
+  if (study) return study;
   const cached = state.decisions.get(domain);
   if (cached) return cached;
   for (const [ruleDomain, rule] of state.rules) {

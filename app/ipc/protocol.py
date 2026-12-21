@@ -263,6 +263,50 @@ def rule_update(website_rules: list[dict]) -> str:
     return json.dumps({"type": "RULE_UPDATE", "website_rules": website_rules})
 
 
+def study_state(
+    *,
+    active: bool,
+    subject: str = "",
+    allowed_domains: list[str] | None = None,
+    counted_domains: list[str] | None = None,
+    on_break: bool = False,
+    paused: bool = False,
+    remaining_seconds: int | None = None,
+    website_policy: str = "block_all",
+) -> str:
+    """The study sitting's website allow-list, pushed on change.
+
+    `active` False with no lists is the "no sitting, no restriction" state: the
+    extension drops any study rule it was holding. `on_break` releases the list
+    for the length of a pomodoro break, exactly as the desktop releases the
+    application allow-list.
+    """
+    payload = {
+        "type": "STUDY_STATE",
+        "active": bool(active),
+        "subject": str(subject or ""),
+        "allowed_domains": [str(item) for item in (allowed_domains or [])],
+        "counted_domains": [str(item) for item in (counted_domains or [])],
+        "on_break": bool(on_break),
+        "paused": bool(paused),
+        # The three-way setting, sent by name so the extension never has to
+        # guess from an empty array: "block_all", "allowlist" or "open".
+        # "website_mode" rides along for an extension built before the third
+        # choice existed (it only knows list-or-not).
+        "website_policy": (
+            website_policy if website_policy in ("block_all", "allowlist", "open")
+            else "block_all"
+        ),
+        "website_mode": (
+            "allowlist" if website_policy in ("block_all", "allowlist") else "unrestricted"
+        ),
+        "server_time": now_ms(),
+    }
+    if remaining_seconds is not None:
+        payload["remaining_seconds"] = int(remaining_seconds)
+    return json.dumps(payload)
+
+
 def ping() -> str:
     return json.dumps({"type": "PING", "server_time": now_ms()})
 

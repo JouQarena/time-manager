@@ -426,12 +426,16 @@ def test_gui_runs_end_to_end_and_stops_cleanly(qapp, tmp_path):
 def test_render_screenshots_produces_real_pngs(qapp, tmp_path, service):
     written = render_screenshots(tmp_path, service=service)
     names = {path.name for path in written}
-    assert names == {"dashboard.png", "dashboard-ar.png", "reports.png",
-                     "reports-ar.png", "sessions.png", "sessions-ar.png",
-                     "tour.png", "tour-ar.png",
-                     "rule_editor.png", "rule_editor-ar.png",
-                     "settings.png", "settings-ar.png",
-                     "extension_help.png", "extension_help-ar.png"}
+    core = {"dashboard.png", "dashboard-ar.png", "reports.png",
+            "reports-ar.png", "sessions.png", "sessions-ar.png",
+            "tour.png", "tour-ar.png",
+            "rule_editor.png", "rule_editor-ar.png",
+            "settings.png", "settings-ar.png",
+            "extension_help.png", "extension_help-ar.png"}
+    # The session editor is rendered only when the profile has a sitting to
+    # put in it; everything else is unconditional.
+    optional = {"session_editor.png", "session_editor-ar.png"}
+    assert core <= names <= (core | optional)
     for path in written:
         assert path.exists() and path.stat().st_size > 5000  # real pixels, not blank
     # PNG magic bytes: these are images, not empty files.
@@ -440,7 +444,9 @@ def test_render_screenshots_produces_real_pngs(qapp, tmp_path, service):
 
 def test_render_screenshots_creates_demo_data_when_asked(qapp, tmp_path):
     written = render_screenshots(tmp_path)  # no service: uses the demo
-    assert len(written) == 14
+    # 14 core screens, plus the session editor pair when the demo profile has
+    # a sitting to put in it (it does now: the demo carries a study plan).
+    assert len(written) in (14, 16)
     assert all(path.exists() for path in written)
 
 
@@ -1234,7 +1240,15 @@ def test_window_is_compact_and_remembers_its_geometry(qapp, service):
     the user left it."""
     first = MainWindow(service, tray=None)
     try:
-        assert first.minimumWidth() >= 800 and first.minimumHeight() >= 500
+        screen = first.screen() or QGuiApplication.primaryScreen()
+        available = screen.availableGeometry()
+        # The minimum follows the screen instead of being a fixed 880x540: on
+        # this display it may be smaller, but it may never be larger than what
+        # the screen has, and the window always fits.
+        assert first.minimumWidth() <= available.width()
+        assert first.minimumHeight() <= available.height()
+        assert first.width() <= available.width()
+        assert first.height() <= available.height()
         assert first.width() <= 1100 and first.height() <= 700
         first.resize(940, 620)
     finally:
@@ -1407,6 +1421,22 @@ def test_session_editor_saves_and_shows_refusals(qapp, tmp_path):
     dialog = SessionEditDialog(session, save)
     dialog.show()
     assert dialog.subject_label.text() == "منطق"
+    # The website setting is three explicit choices, in Arabic, and the list
+    # is only editable under "Only the allowed websites".
+    assert dialog.website_policy.labels() == [
+        tr("study.websites_block_all"), tr("study.websites_allowlist"),
+        tr("study.websites_open"),
+    ]
+    assert dialog.website_policy.currentData() == "block_all"
+    assert not dialog.domains.isEnabled()
+    dialog.website_policy.setCurrentData("allowlist")
+    dialog._policy_changed()
+    assert dialog.domains.isEnabled()
+    dialog.website_policy.setCurrentData("open")
+    dialog._policy_changed()
+    assert not dialog.domains.isEnabled()
+    dialog.website_policy.setCurrentData("block_all")
+    dialog._policy_changed()
     assert dialog.time.text() == "16:00"
     assert dialog.duration.value() == 60
 
@@ -1423,7 +1453,48 @@ def test_session_editor_saves_and_shows_refusals(qapp, tmp_path):
         "start_time": "16:00", "duration_minutes": 45,
         "name": "منطق · صفحة 1 لصفحة 12",
         "allowed_apps": ["TimeManagerTray.exe", "SumatraPDF.exe"],
+        # v9: the editor also carries the website list, the website setting and
+        # the repeat rule. An untouched sitting sends Block all websites.
+        "allowed_domains": [],
+        "website_policy": "block_all",
+        "repeat": "once",
+        "weekdays": [dialog._session.day.isoweekday()],
     }
+    dialog.close()
+
+
+def test_the_website_choice_shows_every_word_of_its_three_chips(qapp):
+    """Three chips, three readable labels.
+
+    The chosen chip is drawn bold, and bold Arabic is wider than the weight the
+    chip was measured with: the first render clipped the "ال" off
+    "المواقع المسموحة بس". A chip must fit its own bold text.
+    """
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    from app.core.study.models import StudySession
+    from app.ui.qt.session_editor import SessionEditDialog
+
+    dialog = SessionEditDialog(
+        StudySession(
+            date="2026-12-21", start_time="16:00", duration_seconds=3600,
+            subject="منطق", name="منطق · صفحة 1", pdf_path="المنطق.pdf",
+        ),
+        lambda values: [],
+    )
+    dialog.show()
+    dialog.website_policy.setCurrentData("allowlist")
+    dialog._policy_changed()
+    app_process = qapp
+    app_process.processEvents()
+    assert len(dialog.website_policy._buttons) == 3
+    for button in dialog.website_policy._buttons:
+        assert button.text().strip()
+        bold = QFont(button.font())
+        bold.setBold(True)
+        needed = QFontMetrics(bold).horizontalAdvance(button.text())
+        # 10px of padding and a 1px border on each side, from the stylesheet.
+        assert button.width() >= needed + 22, (button.text(), button.width(), needed)
     dialog.close()
 
 
@@ -1631,4 +1702,102 @@ def test_the_empty_reports_button_reaches_the_rule_editor(qapp, service):
     page.empty.setVisible(True)
     page.empty.action_button.click()
     assert fired == [True]
+    page.close()
+
+
+def test_a_window_fits_the_screen_it_opens_on(qapp):
+    """One sizing rule: preferred on a big screen, clamped on a small one.
+
+    Main had a hard 880x540 minimum and three ad-hoc geometry reads, so a
+    1366x768 laptop at 125% scaling opened the window wider than the screen.
+    """
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QWidget
+
+    from app.ui.qt.sizing import fit_window_to_screen
+
+    class FakeScreen:
+        def __init__(self, width, height):
+            self._rect = QRect(0, 0, width, height)
+
+        def availableGeometry(self):
+            return self._rect
+
+    class FakeWindow(QWidget):
+        def __init__(self, screen):
+            super().__init__()
+            self._fake = screen
+
+        def screen(self):
+            return self._fake
+
+    big = FakeWindow(FakeScreen(1920, 1080))
+    assert fit_window_to_screen(big, preferred=(1040, 680), minimum=(880, 540),
+                                margins=(60, 90)) == (1040, 680)
+    assert (big.minimumWidth(), big.minimumHeight()) == (880, 540)
+
+    small = FakeWindow(FakeScreen(700, 480))
+    width, height = fit_window_to_screen(small, preferred=(1040, 680), minimum=(880, 540),
+                                         margins=(60, 90))
+    assert (width, height) == (640, 390)
+    # The minimum came down with it: no dialog is forced off the edge.
+    assert (small.minimumWidth(), small.minimumHeight()) == (640, 390)
+
+
+def _sessions_page(qapp):
+    """A sessions screen over a hand-made snapshot: no service, no profile."""
+    from datetime import datetime as _datetime
+
+    from app.service import Snapshot
+    from app.ui.qt.sessions import SessionsPage
+
+    now = _datetime(2026, 12, 21, 15, 0).astimezone()
+    base = {
+        "duration_seconds": 3600, "subject": "منطق", "name": "منطق · صفحة 1",
+        "pdf_path": "logic.pdf", "allowed_apps": ["timemanagertray.exe"],
+        "counted_apps": ["timemanagertray.exe"], "enabled": True,
+    }
+    rows = [
+        dict(base, id=1, date="2026-12-21", start_time="16:00"),
+        dict(base, id=2, date="2026-12-22", start_time="20:00"),
+        dict(base, id=3, date="2026-12-24", start_time="20:00"),
+        dict(base, id=4, date="2026-12-29", start_time="20:00"),
+    ]
+    page = SessionsPage()
+    page.show()
+    page.refresh(Snapshot(study_sessions=rows, study_count=len(rows)), now)
+    return page
+
+
+def test_a_session_row_follows_a_language_change(qapp):
+    """The row's own buttons must switch language with the screen.
+
+    Rows are reused between refreshes, so the buttons built in __init__ kept
+    the language they were created in: an Arabic screen showed "Edit" and
+    "Delete" while the detail line beside them was Arabic.
+    """
+    from app.i18n import tr
+    from app.ui.qt.language import apply_language
+
+    page = _sessions_page(qapp)
+    row = page.rows["today"][0]
+    apply_language("en")
+    page.retranslate()
+    assert row.edit_button.text() == "Edit"
+    apply_language("ar")
+    page.retranslate()
+    assert row.edit_button.text() == tr("study.edit")
+    assert row.delete_button.text() == tr("study.delete")
+    assert row.edit_button.text() != "Edit"
+    page.close()
+
+
+def test_an_upcoming_session_row_says_which_day_it_is(qapp):
+    """Three sittings of one weekly rule share a time and a name: the date is
+    the only thing that tells them apart, so the row carries it."""
+    page = _sessions_page(qapp)
+    labels = [row.time_label.text() for row in page.rows["upcoming"]]
+    assert len(labels) == 3, labels
+    assert all("·" in label for label in labels), labels
+    assert len(set(labels)) == len(labels), labels
     page.close()

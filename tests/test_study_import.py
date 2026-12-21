@@ -70,16 +70,34 @@ def test_one_unreadable_entry_imports_nothing(db):
     assert "24 hours" in result.problems[0].describe()
 
 
-def test_weekly_entry_is_reported_not_guessed(db):
+def test_a_weekly_entry_becomes_a_schedule(db):
+    """WEEKLY used to be refused; it is now the rule behind the sittings."""
+    result = import_study_plan(db, plan(entry(recurrence="WEEKLY", weekdays=[2, 4])))
+    assert result.ok, [p.describe() for p in result.problems]
+    assert result.schedules_imported == 1
+    schedules = db.list_study_schedules()
+    assert len(schedules) == 1
+    assert schedules[0].weekdays == (2, 4)
+    # The anchor date's sitting plus the next eight weeks of them.
+    days = [s.date for s in db.list_study_sessions()]
+    assert "2026-12-21" in days and len(days) >= 4
+
+
+def test_a_weekly_entry_without_weekdays_is_refused(db):
     result = import_study_plan(db, plan(entry(recurrence="WEEKLY")))
     assert not result.ok
-    assert "only ONCE" in result.problems[0].reason
+    assert "weekdays" in result.problems[0].reason
 
 
-def test_website_lists_are_reported_not_dropped(db):
-    result = import_study_plan(db, plan(entry(allowed_domains=["khanacademy.org"])))
-    assert not result.ok
-    assert "website allow-list" in result.problems[0].reason
+def test_website_lists_are_imported_with_the_sitting(db):
+    """The list used to be refused for want of a column; the column exists."""
+    result = import_study_plan(db, plan(entry(
+        allowed_domains=["https://www.KhanAcademy.org/math"], counted_domains=[],
+    )))
+    assert result.ok, [p.describe() for p in result.problems]
+    stored = db.list_study_sessions()[0]
+    # Same normalisation as a website rule: the host as written, lowercased.
+    assert stored.allowed_domains == ("www.khanacademy.org",)
 
 
 def test_unknown_field_is_reported(db):

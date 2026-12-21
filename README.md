@@ -88,6 +88,7 @@ python -m app.main --show-extension-path    # where the extension lives
 | **Dashboard** | Live usage bars, state chips, security banner, rule editor with process picker and known-game presets, time-boxed pause (1–480 min), and the real icon of each app or site. |
 | **Reports** | A second screen behind the sidebar: the last seven days of stored usage, the daily average over the days that were actually recorded, per-rule today / yesterday / week totals and what was enforced. Days with no record say so instead of showing zero. |
 | **Appearance** | Three complete themes, all checked for WCAG AA contrast on every screen: **Light and airy** (white, hairline borders, 12 px radii), **Deep navy** (dark, 10 px radii) and **Windows Fluent** (light, crisp 1 px borders, 4 px radii). Switch from the header button or **Settings ▸ Appearance**; the choice is remembered in `config.json`, and a theme picked in an older build migrates to the nearest of the three. |
+| **Study mode** | Dated sittings with an application allow-list and an explicit website setting (Block all, Only the allowed websites, or Open internet), one-time or weekly (materialised into dated sittings for eight weeks), a pomodoro cycle, an absence pause that freezes the clock without releasing the list, and two modes for an app outside the list: **Strict close** (default: terminate it, including games and apps opened before the sitting) or **Overlay** (cover it). PDFs are copied into a private library that the backup includes. See [docs/STUDY.md](docs/STUDY.md). |
 | **Guided tour** | A built-in walkthrough (Guide button / tray menu) that dims the dashboard, spotlights one control at a time and points at it with an arrow. Runs once on a fresh install, never again unless asked. |
 | **Extension guide** | The extension ships its own in-browser guide (opens on first install, linked from its options and popup), alongside `docs/INSTALL-EXTENSION.md` and `docs/EXTENSION.md`. |
 | **Languages** | English (default) and **العربية**، switch from the header globe, the tray menu or Settings ▸ Language. Applies instantly (no restart), remembers the choice, and flips the whole UI right-to-left. |
@@ -175,6 +176,7 @@ might be live.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System overview, module responsibilities, data flows, security boundaries |
 | [DESIGN.md](DESIGN.md) | The three themes and the reason for them, their tokens, the measured contrast, and the rules a later UI change must keep |
 | [docs/DEVELOPING.md](docs/DEVELOPING.md) | Dev setup, test strategy, recipes (add a detector / rule field), release checklist |
+| [docs/STUDY.md](docs/STUDY.md) | Study mode: sittings, weekly rules, Strict close vs Overlay, Away and breaks, the three website settings and what the upgrade does to an older sitting, the PDF library and backups, schema v9 |
 | [docs/DATABASE.md](docs/DATABASE.md) | Every table, the write discipline, schema versions |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Browser ↔ agent WebSocket protocol (message shapes, validation) |
 | [docs/STATE_MACHINE.md](docs/STATE_MACHINE.md) | The enforcement state machine, per state and transition |
