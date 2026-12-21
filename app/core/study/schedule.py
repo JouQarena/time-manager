@@ -61,6 +61,10 @@ def sessions_for(
             allowed_domains=schedule.allowed_domains,
             counted_domains=schedule.counted_domains,
             enabled=schedule.enabled,
+            # A generated sitting is the rule's sitting, website setting and
+            # all: without this it fell back to the default and a weekly rule
+            # that named its sites produced sittings that blocked every one.
+            website_policy=schedule.website_policy,
             schedule_id=schedule.id,
         ))
     return out

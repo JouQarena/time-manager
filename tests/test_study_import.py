@@ -100,6 +100,61 @@ def test_website_lists_are_imported_with_the_sitting(db):
     assert stored.allowed_domains == ("www.khanacademy.org",)
 
 
+def test_an_entry_that_lists_websites_imports_as_the_allowlist_policy(db):
+    """The plan says which sites a sitting allows, so the sitting must be set
+    to "Only the allowed websites".
+
+    The list used to be stored with the sitting left on the default "Block all
+    websites", so a plan that named the sites he needs imported with every site
+    blocked and the list sitting there unused.
+    """
+    result = import_study_plan(db, plan(entry(
+        allowed_domains=["khanacademy.org"], counted_domains=["khanacademy.org"],
+    )))
+    assert result.ok, [p.describe() for p in result.problems]
+    stored = db.list_study_sessions()[0]
+    assert stored.website_policy == "allowlist"
+    assert stored.allowed_domains == ("khanacademy.org",)
+
+
+def test_an_entry_that_lists_no_websites_keeps_block_all(db):
+    """No sites in the entry means the default every new sitting gets, not a
+    third setting invented for the importer."""
+    result = import_study_plan(db, plan(entry()))
+    assert result.ok, [p.describe() for p in result.problems]
+    assert db.list_study_sessions()[0].website_policy == "block_all"
+
+
+def test_a_weekly_entry_with_websites_carries_the_policy_to_its_sittings(db):
+    """The rule takes the entry's setting, and the sittings it generates
+    inherit it, so a weekly plan does not lose the websites it named."""
+    result = import_study_plan(db, plan(entry(
+        recurrence="WEEKLY", weekdays=[2, 4], allowed_domains=["khanacademy.org"],
+    )))
+    assert result.ok, [p.describe() for p in result.problems]
+    assert result.schedules_imported == 1
+    schedule = db.list_study_schedules()[0]
+    assert schedule.website_policy == "allowlist"
+    sittings = db.list_study_sessions()
+    assert sittings, "the rule must have generated its sittings"
+    assert {s.website_policy for s in sittings} == {"allowlist"}
+
+
+def test_the_website_policy_reads_back_from_the_database(db):
+    """Round trip: what the importer decided is what the stored row says."""
+    import_study_plan(db, plan(
+        entry(name="منطق · مراجعة", allowed_domains=["khanacademy.org"]),
+        entry(name="منطق · تسميع", start_time="20:00"),
+    ))
+    rows = db.conn.execute(
+        "SELECT name, website_policy FROM study_sessions ORDER BY start_time"
+    ).fetchall()
+    assert [tuple(row) for row in rows] == [
+        ("منطق · مراجعة", "allowlist"),
+        ("منطق · تسميع", "block_all"),
+    ]
+
+
 def test_unknown_field_is_reported(db):
     result = import_study_plan(db, plan(entry(color="blue")))
     assert not result.ok

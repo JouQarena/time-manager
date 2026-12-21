@@ -26,8 +26,12 @@ A ``WEEKLY`` entry carries ``weekdays`` (ISO 1-7, Monday first) and its
 ``one_time_date`` is the first date it may fall on; it becomes a schedule and
 its dated sittings for the next horizon. A ``ONCE`` entry is a single dated
 sitting. ``allowed_domains``/``counted_domains`` are the sitting's website
-allow-list: an empty list means the web is unrestricted, which is what every
-entry written before the list existed says.
+allow-list, and what the entry declares decides the sitting's website setting:
+an entry that lists sites imports with "Only the allowed websites", an entry
+that lists none keeps the default every new sitting gets, "Block all
+websites". Neither list is read as "no restriction": that is a third setting
+the entry format has no spelling for, so it stays something he chooses per
+sitting in the editor.
 
 Top-level metadata (``app``, ``record``, ``note_ar``, ``note_en``, ``pace``) is
 not imported and is not an error.
@@ -38,7 +42,12 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from app.core.study.models import StudySchedule, StudySession
+from app.core.study.models import (
+    DEFAULT_WEBSITE_POLICY,
+    WEBSITE_ALLOWLIST,
+    StudySchedule,
+    StudySession,
+)
 
 FORMAT = "instinct-study-plan/1"
 
@@ -273,6 +282,12 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
             key="study.problem.missing", params=(("fields", ", ".join(missing)),),
         )
 
+    # What the entry declares about websites decides the sitting's setting: an
+    # entry that lists sites wants only those sites, and an entry that lists
+    # none keeps the default a new sitting gets. Read from the document rather
+    # than from the normalized tuple, so a list that normalizes to nothing
+    # still counts as declared.
+    declares_websites = bool(entry.get("allowed_domains") or entry.get("counted_domains"))
     try:
         session = StudySession(
             date=str(entry["one_time_date"]),
@@ -286,6 +301,7 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
             allowed_domains=tuple(entry.get("allowed_domains") or ()),
             counted_domains=tuple(entry.get("counted_domains") or ()),
             enabled=bool(entry.get("enabled", True)),
+            website_policy=WEBSITE_ALLOWLIST if declares_websites else DEFAULT_WEBSITE_POLICY,
         )
         # Remember the plan entry this row came from, so an edit later can be
         # shown as a change from the plan rather than as a second sitting.
@@ -317,6 +333,9 @@ def _read_schedule(
             allowed_domains=session.allowed_domains,
             counted_domains=session.counted_domains,
             enabled=session.enabled,
+            # The rule carries the entry's website setting, and the sittings it
+            # generates inherit it.
+            website_policy=session.website_policy,
         )
     except (ValueError, TypeError) as exc:
         key, params = _model_problem(str(exc))
