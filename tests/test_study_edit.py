@@ -177,3 +177,46 @@ def test_the_screen_shows_the_changed_mark(db):
         datetime(2026, 12, 21, 12, 0).astimezone(),
     )
     assert view.today[0].edited is True
+
+
+def test_moving_a_sitting_carries_its_focus_totals(tmp_path, db):
+    session = imported(db)
+    from app.core.study.runner import session_key
+
+    old_key = session_key(session)
+    db.set_study_activity(old_key, {"active_seconds": 900, "passive_seconds": 120,
+                                    "away_seconds": 60})
+    svc = service_for(tmp_path, db)
+    try:
+        assert svc.update_study_session(session.id, start_time="16:20") == []
+    finally:
+        svc.stop(backup=False)
+    moved = db.list_study_sessions()[0]
+    new_key = session_key(moved)
+    assert new_key != old_key
+    totals = db.list_study_activity()
+    assert old_key not in totals
+    assert totals[new_key] == {"active_seconds": 900, "passive_seconds": 120,
+                               "away_seconds": 60}
+    assert "STUDY_SESSION_MOVED" in [row["kind"] for row in db.list_audit(limit=20)]
+
+
+def test_moving_a_sitting_carries_a_live_pause(tmp_path, db):
+    from app.core.study.models import StudyPauseState
+    from app.core.study.runner import session_key
+
+    session = imported(db)
+    old_key = session_key(session)
+    db.set_study_state(old_key, StudyPauseState(
+        paused_seconds=60, paused_since="2026-12-21T16:10:00+02:00"))
+    svc = service_for(tmp_path, db)
+    try:
+        assert svc.update_study_session(session.id, start_time="16:20") == []
+    finally:
+        svc.stop(backup=False)
+    moved = db.list_study_sessions()[0]
+    new_key = session_key(moved)
+    state = db.get_study_state(new_key)
+    assert state.paused_seconds == 60
+    assert state.paused_since == "2026-12-21T16:10:00+02:00"
+    assert db.get_study_state(old_key) == StudyPauseState()

@@ -60,6 +60,7 @@ from app.core.study.runner import (
     StudySessionMachine,
     active_session,
     next_session,
+    session_key,
 )
 from app.core.study.sounds import (
     ENABLED_KEY as STUDY_SOUND_ENABLED_KEY,
@@ -1008,6 +1009,16 @@ class AgentService:
             return ["study.edit_duplicate"]
         except DatabaseError:
             return ["study.problem.missing"]
+        # A moved sitting keeps its history: the focus totals and any pause or
+        # wait it was carrying follow the row to its new key, so editing a time
+        # never quietly wipes the record of the sitting he actually attended.
+        old_key = session_key(session)
+        new_key = session_key(updated)
+        if old_key != new_key and self.db.move_study_history(old_key, new_key):
+            self.db.log_audit(
+                "STUDY_SESSION_MOVED", "info",
+                f"{old_key} -> {new_key}: totals and frozen time followed the row",
+            )
         return []
 
     def delete_study_session(self, session_id: int) -> bool:

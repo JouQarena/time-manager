@@ -595,6 +595,66 @@ class Database:
             )
             self.conn.commit()
 
+    def move_study_history(self, old_key: str, new_key: str) -> bool:
+        """Carry a sitting's totals and frozen time to its new key.
+
+        An edit that moves a sitting from 16:00 to 16:20 is the same sitting,
+        so its focus history and any pause or wait it carries belong to it, not
+        to the clock time it used to have. The old key is left empty, and the
+        caller audits the move.
+        """
+        if old_key == new_key:
+            return False
+        moved = False
+        with self._lock:
+            activity = self.conn.execute(
+                """SELECT active_seconds,passive_seconds,away_seconds
+                   FROM study_activity WHERE session_key=?""", (str(old_key),),
+            ).fetchone()
+            state = self.conn.execute(
+                """SELECT paused_seconds,paused_since,waited_seconds,break_ends_at
+                   FROM study_pauses WHERE session_key=?""", (str(old_key),),
+            ).fetchone()
+            if activity is not None:
+                target = self.conn.execute(
+                    """SELECT active_seconds,passive_seconds,away_seconds
+                       FROM study_activity WHERE session_key=?""", (str(new_key),),
+                ).fetchone()
+                self.conn.execute(
+                    """INSERT INTO study_activity(session_key,active_seconds,
+                       passive_seconds,away_seconds,updated_at)
+                       VALUES(?,?,?,?,?) ON CONFLICT(session_key) DO UPDATE SET
+                       active_seconds=excluded.active_seconds,
+                       passive_seconds=excluded.passive_seconds,
+                       away_seconds=excluded.away_seconds,
+                       updated_at=excluded.updated_at""",
+                    (str(new_key),
+                     int(activity["active_seconds"]) + (int(target["active_seconds"]) if target else 0),
+                     int(activity["passive_seconds"]) + (int(target["passive_seconds"]) if target else 0),
+                     int(activity["away_seconds"]) + (int(target["away_seconds"]) if target else 0),
+                     utcnow_iso()),
+                )
+                self.conn.execute("DELETE FROM study_activity WHERE session_key=?",
+                                  (str(old_key),))
+                moved = True
+            if state is not None:
+                existing = self.conn.execute(
+                    "SELECT 1 FROM study_pauses WHERE session_key=?", (str(new_key),)
+                ).fetchone()
+                if existing is None:
+                    self.conn.execute(
+                        """INSERT INTO study_pauses(session_key,paused_seconds,
+                           paused_since,waited_seconds,break_ends_at,updated_at)
+                           VALUES(?,?,?,?,?,?)""",
+                        (str(new_key), int(state["paused_seconds"]), state["paused_since"],
+                         int(state["waited_seconds"]), state["break_ends_at"], utcnow_iso()),
+                    )
+                self.conn.execute("DELETE FROM study_pauses WHERE session_key=?",
+                                  (str(old_key),))
+                moved = True
+            self.conn.commit()
+        return moved
+
     def get_study_state(self, session_key: str) -> StudyPauseState:
         """One sitting's frozen time (zeros when nothing was ever recorded)."""
         with self._lock:
