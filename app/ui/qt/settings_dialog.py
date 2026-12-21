@@ -114,7 +114,10 @@ class SettingsDialog(QDialog):
         self.interval = plain_field(QSpinBox())
         self.interval.setRange(1, 60)
         self.interval.setSuffix(tr("set.suffix_seconds"))
-        self.interval.setValue(int(service.settings.monitoring_interval))
+        # The engine reads this from the database, so the dialog reads and
+        # writes it there too. It used to write config.json, which nothing
+        # read, so the control silently did nothing.
+        self.interval.setValue(int(self._setting("monitoring_interval", 1.0) or 1.0))
         self._interval_label = QLabel()
         form.addRow(self._interval_label, self.interval)
 
@@ -607,17 +610,21 @@ class SettingsDialog(QDialog):
 
     def _save(self) -> None:
         settings = self.service.settings
-        settings.monitoring_interval = float(self.interval.value())
         settings.launch_at_startup = self.startup.isChecked()
         settings.language = current_language()
         save_settings(settings)
 
+        self._set_setting("monitoring_interval", float(self.interval.value()))
         self._set_setting("enforce_foreground_only", self.foreground_only.isChecked())
         self._set_setting("background_grace_seconds", self.grace.value())
         self._set_setting("idle_grace_seconds", self.idle.value())
         self._set_setting("require_browser_foreground", self.browser_foreground.isChecked())
         self._set_setting("graceful_close_timeout_seconds", self.close_timeout.value())
         self._set_setting("notifications_enabled", self.notifications.isChecked())
+        # The notifier is built before the dialog exists, so it also reads the
+        # database value at startup (see run_gui); keep config.json in step so
+        # a profile copied to another machine still carries the choice.
+        settings.notifications_enabled = self.notifications.isChecked()
         # The port is a live setting: move the listener now, and if the new
         # port cannot be opened, say so and show the one still in use.
         port = int(self.port.value())

@@ -125,8 +125,6 @@ CREATE TABLE IF NOT EXISTS study_pauses (
 DEFAULT_SETTINGS: dict[str, object] = {
     "monitoring_interval": 1.0,
     "default_warning_seconds": [600, 300, 60],
-    "website_grace_seconds": 3,
-    "website_stale_seconds": 15,
     "strict_relaunch_guard_seconds": 300,
     "theme": "system",
     "language": "en",

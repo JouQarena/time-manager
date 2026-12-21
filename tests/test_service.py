@@ -136,8 +136,11 @@ def test_guard_can_be_disabled_for_read_only_tools(tmp_path):
 def test_failed_start_releases_the_lock(tmp_path):
     svc, _, _ = build(tmp_path)
     svc.db_path.parent.mkdir(parents=True, exist_ok=True)
-    # Force a failure inside start(): an invalid monitoring interval.
-    svc.settings.monitoring_interval = 999
+    # Force a failure inside start(): the first thing it does is validate the
+    # settings. (The monitoring interval is no longer part of them - it lives
+    # in the database, where the engine reads it - so the port is the knob
+    # that can still be made invalid here.)
+    svc.settings.ipc_port = 70000
     with pytest.raises(Exception):
         svc.start()
     assert not svc.db_path.with_suffix(".lock").exists()

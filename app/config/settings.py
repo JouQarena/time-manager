@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import secrets
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from app.i18n import normalize_language
@@ -72,11 +72,27 @@ def config_path() -> Path:
 
 @dataclass
 class AppSettings:
-    monitoring_interval: float = 1.0
-    website_grace_seconds: int = 3
-    website_stale_seconds: int = 15
-    strict_relaunch_guard_seconds: int = 300
-    default_warning_seconds: list[int] = field(default_factory=lambda: [600, 300, 60])
+    """Process-level choices: the ones needed before a profile is open.
+
+    One live store per setting, and this file is the store for the few the
+    first paint and the launcher need: theme and language (the first frame
+    must already be right), start with Windows, start minimised, the IPC port
+    (0 = let the OS choose, for the demo and the tests), the database path and
+    the watchdog opt-in.
+
+    Every *behavioural* knob the engine reads - monitoring interval, website
+    grace and staleness, the idle and background graces, the close timeout,
+    the allow-lists - lives in the database settings table, because that is
+    where AgentService, the monitor and the rules read it. This class used to
+    carry copies of several of them (monitoring_interval,
+    website_grace_seconds, website_stale_seconds, strict_relaunch_guard_seconds,
+    default_warning_seconds). Nothing read those copies, so editing config.json
+    changed no behaviour while looking authoritative, and the Settings dialog
+    wrote the monitoring interval into the dead copy: the control did nothing.
+    The copies are gone. A knob belongs to exactly one store, and this
+    docstring says which.
+    """
+
     theme: str = DEFAULT_THEME  # airy|navy|fluent
     language: str = "en"
     launch_at_startup: bool = False
@@ -89,8 +105,6 @@ class AppSettings:
     strict_watchdog: bool = False
 
     def validate(self) -> None:
-        if not 0.25 <= self.monitoring_interval <= 60:
-            raise ValueError("monitoring_interval must be 0.25..60 seconds.")
         # ipc_port 0 = "OS, pick a free port", for the demo and the tests,
         # so they never fight a real agent for 17846 (found when the first
         # Windows machine ran pytest while its own agent was running).

@@ -41,6 +41,22 @@ def create_app(argv: list[str] | None = None,
     return app
 
 
+def _setting_or(service: AgentService, key: str, fallback):
+    """The database value for `key`, or `fallback` if it is not there yet.
+
+    The database is the live store for behavioural knobs (see
+    app/config/settings.py); config.json only carries what the first paint
+    needs. A missing row must never block startup, so this never raises.
+    """
+    try:
+        if service.db is None:
+            return fallback
+        value = service.db.get_setting(key, fallback)
+        return fallback if value is None else value
+    except Exception:  # noqa: BLE001 - a missing settings row must not block startup
+        return fallback
+
+
 def wants_first_run_tour(service: AgentService) -> bool:
     """True until the user has seen the guided tour through to the end.
 
@@ -66,7 +82,8 @@ def run_gui(db_path: str | None = None, *, notifier_out: list | None = None) -> 
     apply_saved_theme(service.settings)
     notifier = QtNotifier()
     service.set_notifier(notifier)
-    notifier.set_enabled(service.settings.notifications_enabled)
+    notifier.set_enabled(_setting_or(service, "notifications_enabled",
+                                     service.settings.notifications_enabled))
 
     try:
         service.start_background()

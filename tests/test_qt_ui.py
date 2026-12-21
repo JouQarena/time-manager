@@ -293,13 +293,24 @@ def test_settings_dialog_saves_config_and_database_settings(qapp, service):
     dialog.port.setValue(19001)
     dialog.notifications.setChecked(False)
     dialog._save()  # the Save button's handler, minus the modal message box
-    assert service.settings.monitoring_interval == 2.0
+    # The interval is read by the engine from the database, so that is where
+    # the control has to land. It used to write a copy in config.json that
+    # nothing read: the spin box looked live and did nothing.
+    assert service.db.get_setting("monitoring_interval") == 2.0
     # Settings are stored typed (int/bool), not as strings.
     assert service.db.get_setting("background_grace_seconds") == 10
     assert service.db.get_setting("require_browser_foreground") is False
     assert service.db.get_setting("ipc_port") == 19001
     assert service.db.get_setting("notifications_enabled") is False
     assert "Saved" in dialog.message.text()
+    dialog.close()
+
+
+def test_settings_dialog_opens_on_the_stored_interval(qapp, service):
+    """Reopening Settings must show the interval the engine is actually using."""
+    service.db.set_setting("monitoring_interval", 5.0)
+    dialog = SettingsDialog(service, parent=None)
+    assert dialog.interval.value() == 5
     dialog.close()
 
 
