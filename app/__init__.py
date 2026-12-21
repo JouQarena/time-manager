@@ -1,3 +1,3 @@
 """Time Manager desktop agent."""
 
-__version__ = "1.4.1"  # the extension link listens where it says, and the empty button imports
+__version__ = "1.4.2"  # one store per setting, and the audit stops counting in-flight closes
