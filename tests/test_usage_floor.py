@@ -1,6 +1,9 @@
 """Phase 7: usage floors — DB rollback cannot buy free time for STRICT rules."""
 
 import json
+import logging
+import os
+import threading
 
 import pytest
 
@@ -145,3 +148,147 @@ def test_tamper_check_is_non_mutating(env):
     assert alert.message.startswith(rule.name)
     assert db.list_audit(kind="USAGE_TAMPERED") == []  # check alone writes nothing
     assert floor.tamper_check(rule, DAY, 90) is None
+
+
+# ------------------------------------------------------------- the write itself
+def _arm(floor, path):
+    """Make the next flush actually write.
+
+    `observe()` persists on its own schedule, so by the time a test about the
+    write itself calls `flush()` there may be nothing left to write and the call
+    returns without touching the disk. These tests are about the write, so they
+    say so instead of depending on when the last one happened.
+    """
+    path.unlink(missing_ok=True)
+    floor._dirty = True
+
+
+def test_a_flush_inside_a_flush_keeps_both_writes(env, monkeypatch, caplog):
+    """Two flushes overlapping on the same floor used to share one temp file.
+
+    The one that renamed it first won; the other then renamed a path that no
+    longer existed, got FileNotFoundError, spent its three retries on a file
+    that could never come back, and lost that write - visible only as a warning
+    in the log. Each flush now writes its own temp file, so both land. The
+    overlap is forced here, inside the outer replace, so the test does not
+    depend on thread timing.
+    """
+    db, clock, floor, tmp_path = env
+    rule = make_rule(db, mode=Mode.STRICT)
+    floor.observe(rule.id, DAY, 100)
+
+    _arm(floor, tmp_path / "usage_floor.json")
+    real_replace = os.replace
+    inner = {"ran": False}
+
+    def replace_with_a_second_flush(src, dst):
+        if not inner["ran"]:
+            inner["ran"] = True
+            floor.observe(rule.id, DAY, 150)   # a second writer, mid-write
+            floor._dirty = True
+            floor.flush()
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("app.core.security.floor.os.replace", replace_with_a_second_flush)
+    caplog.set_level(logging.WARNING)
+    floor.flush()
+
+    assert inner["ran"] is True
+    assert not [record for record in caplog.records
+                if "Could not persist the usage floor" in record.getMessage()]
+    stored = json.loads((tmp_path / "usage_floor.json").read_text(encoding="utf-8"))
+    assert stored["day"] == DAY
+    # Whichever flush replaced the file last, what is on disk is one whole
+    # payload - never a half-written one. (The last writer wins, and the outer
+    # flush carries the older reading; the floor only ever rises, so the next
+    # observe puts the higher number back.)
+    assert stored["rules"][str(rule.id)] in (100, 150)
+
+
+def test_many_flushes_at_once_all_land(env, caplog):
+    """Real threads, no scheduling tricks: every flush succeeds, none is lost,
+    and the file that is left is a complete payload."""
+    db, clock, floor, tmp_path = env
+    rule = make_rule(db, mode=Mode.STRICT)
+    floor.observe(rule.id, DAY, 100)
+    _arm(floor, tmp_path / "usage_floor.json")
+    caplog.set_level(logging.WARNING)
+    failures: list[BaseException] = []
+
+    def flush_a_few_times():
+        for _ in range(3):
+            try:
+                floor._dirty = True
+                floor.flush()
+            except BaseException as err:  # noqa: BLE001 - reported below
+                failures.append(err)
+
+    threads = [threading.Thread(target=flush_a_few_times) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+
+    assert failures == []
+    assert not [record for record in caplog.records
+                if "Could not persist the usage floor" in record.getMessage()]
+    stored = json.loads((tmp_path / "usage_floor.json").read_text(encoding="utf-8"))
+    assert stored["day"] == DAY
+    assert stored["rules"][str(rule.id)] == 100
+    assert [path.name for path in tmp_path.glob("*.tmp")] == []
+
+
+def test_a_flush_leaves_no_temp_file_behind(env):
+    db, clock, floor, tmp_path = env
+    rule = make_rule(db, mode=Mode.STRICT)
+    floor.observe(rule.id, DAY, 100)
+    _arm(floor, tmp_path / "usage_floor.json")
+    floor.flush()
+    assert (tmp_path / "usage_floor.json").is_file()
+    leftovers = [path.name for path in tmp_path.iterdir() if path.suffix == ".tmp"]
+    assert leftovers == []
+
+
+def test_a_locked_replace_is_retried_and_then_succeeds(env, monkeypatch):
+    """Windows: an AV scanner holds the file for a moment. The retry still
+    covers that, on the flush's own temp file."""
+    db, clock, floor, tmp_path = env
+    rule = make_rule(db, mode=Mode.STRICT)
+    floor.observe(rule.id, DAY, 100)
+
+    _arm(floor, tmp_path / "usage_floor.json")
+    real_replace = os.replace
+    calls = {"count": 0}
+
+    def locked_twice(src, dst):
+        calls["count"] += 1
+        if calls["count"] < 3:
+            raise OSError(13, "the file is locked")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("app.core.security.floor.os.replace", locked_twice)
+    floor.flush()
+    assert calls["count"] == 3
+    assert floor._dirty is False
+    assert json.loads((tmp_path / "usage_floor.json").read_text(encoding="utf-8"))["day"] == DAY
+
+
+def test_a_write_that_never_succeeds_keeps_the_floor_dirty_and_cleans_up(env, monkeypatch, caplog):
+    """A failed flush is reported, not swallowed, and it leaves the floor dirty
+    so the next tick writes again - without a temp file left on disk."""
+    db, clock, floor, tmp_path = env
+    rule = make_rule(db, mode=Mode.STRICT)
+    floor.observe(rule.id, DAY, 100)
+
+    def always_locked(src, dst):
+        raise OSError(13, "the file is locked")
+
+    _arm(floor, tmp_path / "usage_floor.json")
+    monkeypatch.setattr("app.core.security.floor.os.replace", always_locked)
+    caplog.set_level(logging.WARNING)
+    floor.flush()
+
+    assert floor._dirty is True                      # the next flush tries again
+    assert "Could not persist the usage floor" in caplog.text
+    assert not (tmp_path / "usage_floor.json").exists()
+    assert [path.name for path in tmp_path.glob("*.tmp")] == []

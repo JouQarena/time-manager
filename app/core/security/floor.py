@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -199,7 +200,15 @@ class UsageFloor:
             self.flush()
 
     def flush(self) -> None:
-        """Atomic write (tmp + replace) so a crash never leaves a torn file."""
+        """Atomic write (unique tmp + replace) so a crash never leaves a torn file.
+
+        The temp file name is unique per flush, in the same directory so the
+        replace stays atomic. One fixed `<name>.tmp` was shared by every writer:
+        when two flushes overlapped - the enforcement thread and the UI, or a
+        shutdown flush - the second `os.replace` found the file already renamed
+        away and raised FileNotFoundError, so one write was lost and the retry
+        loop burned its three attempts on a path that could never come back.
+        """
         if not self._dirty and self._path.exists():
             return
         payload = {
@@ -207,10 +216,16 @@ class UsageFloor:
             "rules": {str(k): v for k, v in sorted(self._rules.items())},
             "last_seen_wall": self._last_seen_wall,
         }
+        tmp: Path | None = None
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(payload, indent=1), encoding="utf-8")
+            handle, tmp_name = tempfile.mkstemp(
+                dir=str(self._path.parent), prefix=self._path.stem + ".",
+                suffix=".tmp",
+            )
+            tmp = Path(tmp_name)
+            with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                stream.write(json.dumps(payload, indent=1))
             last_error: OSError | None = None
             for attempt in range(3):
                 try:
@@ -226,6 +241,14 @@ class UsageFloor:
             self._last_persist_mono = self._clock.mono()
         except OSError:
             log.warning("Could not persist the usage floor to %s.", self._path, exc_info=True)
+        finally:
+            # A flush that failed must not leave its own temp file behind. After
+            # a successful replace the file is gone, which is not an error.
+            if tmp is not None:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
 
     def snapshot(self) -> dict:
         return {
