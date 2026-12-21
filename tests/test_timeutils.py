@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from app.core.timeutils import (
     duration_since,
+    epoch_to_local,
+    local_midnights_between,
     format_duration,
     local_day_str,
     monotonic,
@@ -43,3 +45,20 @@ def test_next_midnight():
     nxt = next_local_midnight(noon)
     assert (nxt - noon).total_seconds() == 12 * 3600
     assert nxt.hour == 0 and nxt.minute == 0
+
+
+def test_local_midnights_between_is_exact_across_a_dst_change():
+    """One midnight per calendar night, whatever the offset does.
+
+    Built by iterating dates, so a 23- or 25-hour local day still yields
+    exactly one midnight and the spans still add up to the whole interval.
+    """
+    start = datetime(2026, 10, 28, 12, 0).astimezone().timestamp()
+    end = datetime(2026, 11, 1, 12, 0).astimezone().timestamp()
+    cuts = local_midnights_between(start, end)
+    assert len(cuts) == 4  # 29th, 30th, 31st, 1st
+    stamps = [start] + cuts + [end]
+    assert all(b > a for a, b in zip(stamps, stamps[1:]))
+    assert abs(sum(b - a for a, b in zip(stamps, stamps[1:])) - (end - start)) < 1e-6
+    for ts in cuts:
+        assert epoch_to_local(ts).hour == 0

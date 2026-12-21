@@ -146,3 +146,37 @@ def test_restart_persists_without_double_count(tmp_path):
     assert db.recover_open_sessions() == 1
     assert db.recover_open_sessions() == 0
     db.close()
+
+
+def test_dst_fall_back_is_detected_and_never_misattributes(setup):
+    """A repeated hour must not be billed to the wrong day or double-counted.
+
+    The review worried that the midnight split mis-attributes when the wall
+    clock repeats an hour. It cannot: `last_wall` is epoch seconds from
+    `clock.wall()`, and a real DST shift changes the local label while the
+    epoch keeps moving forward, so the split (built by iterating calendar
+    dates) stays exact. A wall clock that really does move backwards produces
+    a skew warning, and sessions are closed safely instead of guessed at.
+    """
+    db, clock, tracker, rid = setup
+    clock.set_wall(datetime(2026, 10, 29, 23, 50, 0))  # Egypt: DST ends tonight
+    tracker.poll(active_map(rid))
+    clock.advance(30)
+    tracker.poll(active_map(rid))
+    assert tracker.today_total(rid) == 30
+
+    clock.jump_wall(-3600)  # the hour repeats: local wall goes back one hour
+    clock.advance(30)
+    tracker.poll(active_map(rid))
+
+    assert tracker.today_total(rid) == 30  # nothing billed twice, nothing negative
+    assert db.get_daily(rid, "2026-10-29") == 30
+    note = db.conn.execute(
+        "SELECT note FROM clock_log ORDER BY id DESC LIMIT 1").fetchone()
+    assert note is not None and "backward" in note["note"]
+
+    # The next tick opens a fresh session and keeps counting.
+    clock.advance(20)
+    info = tracker.poll(active_map(rid))[rid]
+    assert info.session_seconds == 20
+    assert tracker.today_total(rid) == 50
