@@ -74,7 +74,7 @@ from app.core.tracking.tracker import Tracker
 from app.core.types import Mode, RuleState
 from app.database.db import Database, DatabaseError, StudySessionDuplicate
 from app.ipc.bridge import AgentBridge
-from app.ipc.server import IpcServer
+from app.ipc.server import IpcServer, port_in_use
 from app.windows.watchdog import WatchdogResult, WatchdogScheduler
 
 log = logging.getLogger(__name__)
@@ -808,7 +808,9 @@ class AgentService:
         if not candidate.start():
             reason = candidate.last_error or ""
             candidate.stop()
-            code = "busy" if "address already in use" in reason.lower() else "bind"
+            # By code, not by message: Windows says "Only one usage of each
+            # socket address..." where POSIX says "address already in use".
+            code = "busy" if port_in_use(candidate.last_bind_error) else "bind"
             self._ipc_last_reason = reason
             return False, code
         previous, self.ipc = self.ipc, candidate

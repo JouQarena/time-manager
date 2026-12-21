@@ -18,6 +18,7 @@ other threads go through `broadcast()`, which uses `call_soon_threadsafe`.
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import threading
 import time
@@ -47,6 +48,35 @@ log = logging.getLogger(__name__)
 DEFAULT_HOST = "127.0.0.1"
 CLOSE_AUTH_FAILED = 4001
 CLOSE_STALE = 4002
+
+
+#: Windows' WSAEADDRINUSE. Windows sockets report it as `errno` (and as
+#: `winerror`), and the English text is nothing like the POSIX one, so the code
+#: is the only reliable thing to look at.
+WSAEADDRINUSE = 10048
+
+
+def port_in_use(exc: BaseException | None) -> bool:
+    """True when `exc` says the address is already taken, on any platform.
+
+    This is what turns "the port is taken, pick another" into the sentence the
+    user needs. It used to be a substring search for "address already in use"
+    in the error text, which is true on Linux and false on Windows, where the
+    same failure reads "[WinError 10048] Only one usage of each socket address
+    (protocol/network address/port) is normally permitted" - so Windows users
+    got the vaguer "could not be opened" while Ubuntu users got the useful one.
+    """
+    if exc is None:
+        return False
+    for code in (
+        getattr(exc, "errno", None),
+        getattr(exc, "winerror", None),
+    ):
+        if code in (errno.EADDRINUSE, WSAEADDRINUSE):
+            return True
+    # Last resort: a wrapped error with no code (or an OS we have not met yet).
+    text = str(exc).lower()
+    return "address already in use" in text or "only one usage of each socket address" in text
 
 
 def websockets_available() -> tuple[bool, str]:
@@ -123,6 +153,9 @@ class IpcServer:
         self.clients: dict[str, ClientSession] = {}
         self.bound_port: int | None = None
         self.last_error: str = ""
+        #: The bind exception, kept so callers can classify it by code instead
+        #: of by message text (see port_in_use).
+        self.last_bind_error: OSError | None = None
         #: Set when this process must not own the port (another agent is live);
         #: status() then reports running=False with this explanation.
         self.disabled_note: str = ""
@@ -219,6 +252,7 @@ class IpcServer:
             )
         except OSError as exc:
             self.last_error = f"{exc}"
+            self.last_bind_error = exc
             log.error("Cannot bind %s:%s (%s), browser link disabled.",
                       self.host, self.port, exc)
             self.bound_port = None

@@ -351,3 +351,58 @@ def test_default_profile_construction_does_not_call_the_db_path(tmp_path):
 
     assert isinstance(svc.db_path, _Path)
     assert svc.db_path.name == "timemanager.db"
+
+
+def test_a_windows_shaped_bind_failure_is_reported_as_a_busy_port(
+        service, monkeypatch):
+    """The Windows gate caught this: same failure, vaguer message.
+
+    Windows reports a taken port as WSAEADDRINUSE (10048) with a sentence that
+    contains none of the words the POSIX message uses, so a text match sent it
+    down the generic path and the user was told "could not be opened" instead
+    of "another program is using it". This drives the Windows shape on every
+    platform so the CI run on Linux proves the Windows wording too.
+    """
+    import errno
+
+    import app.service as service_module
+    from app.ipc.server import WSAEADDRINUSE
+
+    svc, _, _ = service
+    svc.start()
+    assert svc.ipc is not None
+
+    class WindowsBusy:
+        """Stands in for IpcServer where Windows says the port is taken."""
+
+        def __init__(self, *args, **kwargs):
+            self.last_error = ""
+            self.last_bind_error = None
+            self.disabled_note = ""
+            self.bound_port = None
+
+        def start(self, timeout: float = 5.0) -> bool:
+            self.last_bind_error = OSError(
+                WSAEADDRINUSE,
+                "Only one usage of each socket address "
+                "(protocol/network address/port) is normally permitted")
+            self.last_error = str(self.last_bind_error)
+            return False
+
+        def stop(self, timeout: float = 3.0) -> None:
+            return None
+
+    monkeypatch.setattr(service_module, "IpcServer", WindowsBusy)
+    ok, code = svc.set_ipc_port(19999)
+    assert ok is False
+    assert code == "busy"  # not the generic "bind"
+
+    # A failure that is not about the port keeps the generic code.
+    class Broken(WindowsBusy):
+        def start(self, timeout: float = 5.0) -> bool:
+            self.last_bind_error = OSError(errno.EACCES, "Permission denied")
+            self.last_error = str(self.last_bind_error)
+            return False
+
+    monkeypatch.setattr(service_module, "IpcServer", Broken)
+    assert svc.set_ipc_port(19998) == (False, "bind")

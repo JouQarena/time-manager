@@ -1551,6 +1551,48 @@ def test_the_settings_port_moves_the_live_link(qapp, tmp_path):
         service.stop(backup=False)
 
 
+def test_a_taken_port_says_so_in_windows_words_too(qapp, service, monkeypatch):
+    """The sentence the user reads must not depend on the platform's wording.
+
+    On Windows a taken port arrives as WSAEADDRINUSE (10048) with "Only one
+    usage of each socket address...", which the old text match did not
+    recognise, so the dialog showed "could not be opened". This drives the
+    Windows shape through the dialog on whatever platform CI is running.
+    """
+    import app.service as service_module
+    from app.i18n import tr
+    from app.ipc.server import WSAEADDRINUSE
+    from app.ui.qt.settings_dialog import SettingsDialog
+
+    class WindowsBusy:
+        def __init__(self, *args, **kwargs):
+            self.last_error = ""
+            self.last_bind_error = None
+            self.disabled_note = ""
+            self.bound_port = None
+
+        def start(self, timeout: float = 5.0) -> bool:
+            self.last_bind_error = OSError(
+                WSAEADDRINUSE,
+                "Only one usage of each socket address "
+                "(protocol/network address/port) is normally permitted")
+            self.last_error = str(self.last_bind_error)
+            return False
+
+        def stop(self, timeout: float = 3.0) -> None:
+            return None
+
+    service.start()
+    dialog = SettingsDialog(service, parent=None)
+    live = service.ipc_listening_port()
+    monkeypatch.setattr(service_module, "IpcServer", WindowsBusy)
+    dialog.port.setValue(19997)
+    dialog._save()
+    assert tr("set.port_busy", port=19997) in dialog.link_state.text()
+    assert service.ipc_listening_port() == live  # the working link is untouched
+    dialog.close()
+
+
 def test_the_empty_sessions_button_reaches_the_import_path(qapp, service):
     """The centred button on an empty sessions screen must do something.
 

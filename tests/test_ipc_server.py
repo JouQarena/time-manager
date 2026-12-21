@@ -366,3 +366,31 @@ def test_stop_is_clean_and_idempotent(harness):
     harness.server.stop()
     harness.server.stop()
     assert harness.server.status()["running"] is False
+
+
+def test_port_in_use_reads_the_error_code_not_the_message():
+    """The same failure must classify the same way on every platform.
+
+    Windows says "[WinError 10048] Only one usage of each socket address
+    (protocol/network address/port) is normally permitted"; POSIX says
+    "address already in use". Classifying by text meant Windows users got the
+    vaguer "could not be opened" sentence while Ubuntu users got the one that
+    tells them what to do.
+    """
+    import errno
+
+    from app.ipc.server import WSAEADDRINUSE, port_in_use
+
+    windows = OSError(WSAEADDRINUSE,
+                      "Only one usage of each socket address "
+                      "(protocol/network address/port) is normally permitted")
+    posix = OSError(errno.EADDRINUSE, "Address already in use")
+    assert port_in_use(windows)
+    assert port_in_use(posix)
+    # No code at all, message only: still recognised as the last resort.
+    assert port_in_use(RuntimeError(
+        "[WinError 10048] Only one usage of each socket address "
+        "(protocol/network address/port) is normally permitted"))
+    # Unrelated failures stay unrelated.
+    assert not port_in_use(OSError(errno.EACCES, "Permission denied"))
+    assert not port_in_use(None)
