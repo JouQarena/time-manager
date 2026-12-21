@@ -31,6 +31,7 @@ class SessionRowWidget(QFrame):
     """One sitting: when, what, how long, and what it allows."""
 
     delete_requested = Signal(int)
+    edit_requested = Signal(int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -58,6 +59,18 @@ class SessionRowWidget(QFrame):
         self.state_chip.setVisible(False)
         row.addWidget(self.state_chip, 0, Qt.AlignTop)
 
+        # Says plainly that this sitting is no longer what the plan said.
+        self.edited_chip = Chip(tr("study.edited_badge"), "muted")
+        self.edited_chip.setVisible(False)
+        self.edited_chip.setToolTip(tr("study.edited_hint"))
+        row.addWidget(self.edited_chip, 0, Qt.AlignTop)
+
+        self.edit_button = QPushButton(tr("study.edit"))
+        self.edit_button.setObjectName("Ghost")
+        self.edit_button.setCursor(Qt.PointingHandCursor)
+        self.edit_button.clicked.connect(self._edit)
+        row.addWidget(self.edit_button, 0, Qt.AlignTop)
+
         self.delete_button = QPushButton(tr("study.delete"))
         self.delete_button.setObjectName("Ghost")
         self.delete_button.setCursor(Qt.PointingHandCursor)
@@ -67,6 +80,7 @@ class SessionRowWidget(QFrame):
         self._session_id: int | None = None
         self._paused = False
         self._waiting = False
+        self._edited = False
 
     def set_row(self, row: viewmodel.SessionRow) -> None:
         self._session_id = row.session_id
@@ -80,6 +94,9 @@ class SessionRowWidget(QFrame):
         self.focus_label.setToolTip(tr("study.focus_note"))
         self._paused = bool(row.paused)
         self._waiting = bool(row.waiting)
+        self._edited = bool(row.edited)
+        self.edited_chip.setVisible(self._edited)
+        self.edited_chip.setToolTip(tr("study.edited_hint"))
         self.state_chip.setVisible(row.active)
         if row.active:
             self.state_chip.setText(self._chip_text())
@@ -90,6 +107,10 @@ class SessionRowWidget(QFrame):
         if self._paused:
             return tr("study.paused_short")
         return tr("study.now")
+
+    def _edit(self) -> None:
+        if self._session_id is not None:
+            self.edit_requested.emit(int(self._session_id))
 
     def _delete(self) -> None:
         if self._session_id is not None:
@@ -210,6 +231,7 @@ class SessionsPage(QWidget):
 
     import_requested = Signal()
     delete_requested = Signal(int)
+    edit_requested = Signal(int)
     continue_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -321,6 +343,7 @@ class SessionsPage(QWidget):
         while len(existing) < len(rows):
             widget = SessionRowWidget()
             widget.delete_requested.connect(self.delete_requested.emit)
+            widget.edit_requested.connect(self.edit_requested.emit)
             panel.body.insertWidget(max(0, panel.body.count() - 1), widget)
             existing.append(widget)
         for widget, row in zip(existing, rows):

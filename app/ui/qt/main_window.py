@@ -334,6 +334,7 @@ class MainWindow(QMainWindow):
         self.sessions = SessionsPage()
         self.sessions.import_requested.connect(self._import_study_plan)
         self.sessions.continue_requested.connect(self._continue_study_break)
+        self.sessions.edit_requested.connect(self._edit_study_session)
         self.sessions.delete_requested.connect(self._delete_study_session)
         self.pages.addWidget(self.sessions)
 
@@ -454,6 +455,24 @@ class MainWindow(QMainWindow):
     def refresh_sessions(self) -> None:
         """Rebuild the study sessions screen from the stored plan."""
         self.sessions.refresh(self.service.snapshot(), self.service.clock.local_now())
+
+    def _edit_study_session(self, session_id: int) -> None:
+        """Change one imported sitting in place: same row, marked as changed."""
+        from app.ui.qt.session_editor import SessionEditDialog
+
+        session = next(
+            (item for item in self.service.study_sessions() if item.id == session_id),
+            None,
+        )
+        if session is None:
+            return
+
+        def save(values: dict) -> list[str]:
+            return self.service.update_study_session(session_id, **values)
+
+        dialog = SessionEditDialog(session, save, self)
+        if dialog.exec() == SessionEditDialog.Accepted:
+            self.refresh_sessions()
 
     def _continue_study_break(self) -> None:
         """He pressed كمل on the ring: work starts full, the list applies again."""

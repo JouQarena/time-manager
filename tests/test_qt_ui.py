@@ -1375,3 +1375,42 @@ def test_block_surface_never_prints_lines_over_each_other(qapp):
         # the next line starts below it instead of through it.
         assert widget.height() >= widget.heightForWidth(width)
     surface.hide()
+
+
+def test_session_editor_saves_and_shows_refusals(qapp, tmp_path):
+    from app.core.study.models import StudySession
+    from app.i18n import tr
+    from app.ui.qt.session_editor import SessionEditDialog
+
+    session = StudySession(
+        id=7, date="2026-12-21", start_time="16:00", duration_seconds=3600,
+        subject="منطق", name="منطق · صفحة 1", pdf_path="المنطق.pdf",
+        allowed_apps=("timemanagertray.exe",), counted_apps=("timemanagertray.exe",),
+    )
+    calls: list[dict] = []
+
+    def save(values: dict) -> list[str]:
+        calls.append(values)
+        return ["study.problem.bad_name"] if not values["name"] else []
+
+    dialog = SessionEditDialog(session, save)
+    dialog.show()
+    assert dialog.subject_label.text() == "منطق"
+    assert dialog.time.text() == "16:00"
+    assert dialog.duration.value() == 60
+
+    dialog.name.setText("")
+    dialog._save()
+    assert dialog.isVisible()  # a refused edit stays open
+    assert dialog.message.text() == tr("study.problem.bad_name")
+
+    dialog.name.setText("منطق · صفحة 1 لصفحة 12")
+    dialog.duration.setValue(45)
+    dialog.allowed.setText("TimeManagerTray.exe, SumatraPDF.exe")
+    dialog._save()
+    assert calls[-1] == {
+        "start_time": "16:00", "duration_minutes": 45,
+        "name": "منطق · صفحة 1 لصفحة 12",
+        "allowed_apps": ["TimeManagerTray.exe", "SumatraPDF.exe"],
+    }
+    dialog.close()

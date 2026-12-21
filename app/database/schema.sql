@@ -140,6 +140,10 @@ CREATE TABLE IF NOT EXISTS study_sessions (
     allowed_apps_json TEXT NOT NULL DEFAULT '[]',
     counted_apps_json TEXT NOT NULL DEFAULT '[]',
     enabled           INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    -- v8: the plan entry this sitting came from, as a digest of its fields at
+    -- import time. Editing the sitting keeps it, so "changed from the plan" is
+    -- a comparison, not a second copy of the plan.
+    plan_fingerprint  TEXT NULL,
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL
 );

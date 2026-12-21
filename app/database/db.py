@@ -22,7 +22,7 @@ from app.core.types import RuleState
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 _SCHEMA_SQL = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
 
 # v4 (weekly limits): SQLite cannot relax a table CHECK in place, so an
@@ -268,6 +268,8 @@ class Database:
             self._migrate_study_progress()
         if current < 7:
             self._migrate_study_pauses()
+        if current < 8:
+            self._migrate_study_plan_fingerprint()
         if current < SCHEMA_VERSION:
             self._conn.execute(
                 "INSERT OR REPLACE INTO schema_version(version, applied_at) VALUES(?, ?)",
@@ -359,6 +361,17 @@ class Database:
                 )
         self._conn.commit()
 
+    def _migrate_study_plan_fingerprint(self) -> None:
+        """v7 -> v8: remember which plan entry a sitting came from."""
+        assert self._conn is not None
+        columns = {row["name"] for row in self._conn.execute(
+            "PRAGMA table_info(study_sessions)")}
+        if "plan_fingerprint" in columns:
+            return
+        log.info("Migrating the study sessions table to schema v8.")
+        self._conn.execute("ALTER TABLE study_sessions ADD COLUMN plan_fingerprint TEXT NULL")
+        self._conn.commit()
+
     def _seed_settings(self) -> None:
         assert self._conn is not None
         for key, value in DEFAULT_SETTINGS.items():
@@ -433,9 +446,10 @@ class Database:
                 cur = self.conn.execute(
                     """INSERT INTO study_sessions(date,start_time,duration_seconds,subject,
                        name,pdf_path,allowed_apps_json,counted_apps_json,enabled,
-                       created_at,updated_at)
+                       plan_fingerprint,created_at,updated_at)
                        VALUES(:date,:start_time,:duration_seconds,:subject,:name,:pdf_path,
-                       :allowed_apps_json,:counted_apps_json,:enabled,:now,:now)""",
+                       :allowed_apps_json,:counted_apps_json,:enabled,
+                       :plan_fingerprint,:now,:now)""",
                     {**values, "now": utcnow_iso()},
                 )
             except sqlite3.IntegrityError as exc:
@@ -458,6 +472,7 @@ class Database:
                        duration_seconds=:duration_seconds,subject=:subject,name=:name,
                        pdf_path=:pdf_path,allowed_apps_json=:allowed_apps_json,
                        counted_apps_json=:counted_apps_json,enabled=:enabled,
+                       plan_fingerprint=:plan_fingerprint,
                        updated_at=:now WHERE id=:id""",
                     {**values, "now": utcnow_iso()},
                 )

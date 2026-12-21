@@ -725,6 +725,8 @@ class SessionRow:
     #: The sitting is waiting for him after a break: also standing still, and
     #: ended only by pressing continue.
     waiting: bool = False
+    #: True when the sitting no longer matches the plan entry it came from.
+    edited: bool = False
     #: Where the time went, worded as an estimate. Empty when nothing is
     #: recorded yet: an unrecorded sitting is not a zero.
     focus_label: str = ""
@@ -792,6 +794,7 @@ def sessions_view(snapshot, now: datetime | None = None) -> SessionsView:
                         and isinstance(active, dict) and active.get("paused")),
             waiting=bool(active_id is not None and item.get("id") == active_id
                          and isinstance(active, dict) and active.get("waiting")),
+            edited=bool(item.get("edited")),
             focus_label=focus_label(totals_by_key.get(session_key(item))),
         )
         if day < today_key:

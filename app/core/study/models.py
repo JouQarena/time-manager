@@ -9,6 +9,7 @@ in the importer, the UI and the tests.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from datetime import date as date_cls
@@ -126,7 +127,32 @@ class StudySession:
         self.counted_apps = counted
         self.enabled = bool(self.enabled)
 
+    #: The plan entry this sitting came from, as a fingerprint of its own
+    #: fields at import time. Editing the sitting keeps the fingerprint, so the
+    #: screen can say it no longer matches the plan without storing a copy of
+    #: the plan or inventing a second row.
+    plan_fingerprint: str | None = None
+
     # ------------------------------------------------------------------ shape
+    def fingerprint(self) -> str:
+        """A stable digest of the fields a plan entry carries."""
+        material = json.dumps({
+            "date": self.date,
+            "start_time": self.start_time,
+            "duration_seconds": int(self.duration_seconds),
+            "subject": self.subject,
+            "name": self.name,
+            "pdf_path": self.pdf_path,
+            "allowed_apps": list(self.allowed_apps),
+            "counted_apps": list(self.counted_apps),
+        }, ensure_ascii=False, sort_keys=True)
+        return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+    @property
+    def edited(self) -> bool:
+        """True when this sitting no longer matches the plan it came from."""
+        return self.plan_fingerprint is not None and self.plan_fingerprint != self.fingerprint()
+
     @property
     def start(self) -> time_cls:
         return _parse_start_time(self.start_time)
@@ -162,6 +188,7 @@ class StudySession:
             "allowed_apps_json": json.dumps(list(self.allowed_apps)),
             "counted_apps_json": json.dumps(list(self.counted_apps)),
             "enabled": 1 if self.enabled else 0,
+            "plan_fingerprint": self.plan_fingerprint,
         }
 
     @classmethod
@@ -178,6 +205,7 @@ class StudySession:
             allowed_apps=tuple(json.loads(data.get("allowed_apps_json") or "[]")),
             counted_apps=tuple(json.loads(data.get("counted_apps_json") or "[]")),
             enabled=bool(data.get("enabled", 1)),
+            plan_fingerprint=data.get("plan_fingerprint"),
         )
 
     def to_dict(self) -> dict:
@@ -192,6 +220,7 @@ class StudySession:
             "allowed_apps": list(self.allowed_apps),
             "counted_apps": list(self.counted_apps),
             "enabled": self.enabled,
+            "edited": self.edited,
         }
 
 

@@ -259,6 +259,9 @@ def _read_entry(position: int, entry: object) -> tuple[StudySession | None, Plan
             counted_apps=tuple(entry.get("counted_apps") or ()),
             enabled=bool(entry.get("enabled", True)),
         )
+        # Remember the plan entry this row came from, so an edit later can be
+        # shown as a change from the plan rather than as a second sitting.
+        session.plan_fingerprint = session.fingerprint()
     except (ValueError, TypeError) as exc:
         key, params = _model_problem(str(exc))
         return None, PlanProblem(

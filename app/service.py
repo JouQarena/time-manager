@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -44,6 +44,7 @@ from app.core.monitoring.activity import ActivityPolicy, ActivityResolver
 from app.core.monitoring.monitor import MonitorLoop
 from app.core.pause import PauseController
 from app.core.rules.engine import RuleEngine
+from app.core.rules.matcher import normalize_executable
 from app.core.rules.models import Rule
 from app.core.study.importer import ImportResult, import_study_plan
 from app.core.study.models import StudySession
@@ -70,7 +71,7 @@ from app.core.security import BypassWatch, LifecycleAudit, UsageFloor, floor_pat
 from app.core.timeutils import local_day_str
 from app.core.tracking.tracker import Tracker
 from app.core.types import Mode, RuleState
-from app.database.db import Database
+from app.database.db import Database, DatabaseError, StudySessionDuplicate
 from app.ipc.bridge import AgentBridge
 from app.ipc.server import IpcServer
 from app.windows.watchdog import WatchdogResult, WatchdogScheduler
@@ -249,6 +250,24 @@ class AgentAlreadyRunning(RuntimeError):
             if pid else "Another Time Manager instance is already running."
         )
         self.pid = pid
+
+
+def _edit_problem_key(message: str) -> str:
+    """The i18n key for a model refusal, so the dialog can speak Arabic."""
+    text = str(message)
+    if text.startswith("Start time"):
+        return "study.problem.bad_time"
+    if text.startswith("Session duration"):
+        return "study.problem.bad_duration"
+    if text.startswith("Session name"):
+        return "study.problem.bad_name"
+    if text.startswith("Studying apps"):
+        return "study.problem.counted_not_allowed"
+    if text.startswith("Subject"):
+        return "study.problem.bad_subject"
+    if text.startswith("The session file"):
+        return "study.problem.bad_pdf"
+    return "study.problem.invalid"
 
 
 def _session_payload(
@@ -923,6 +942,73 @@ class AgentService:
         if self.study is None:
             return False
         return self.study.resume_break()
+
+    def update_study_session(
+        self,
+        session_id: int,
+        *,
+        start_time: str | None = None,
+        duration_minutes: int | None = None,
+        name: str | None = None,
+        allowed_apps: list[str] | tuple[str, ...] | None = None,
+    ) -> list[str]:
+        """Edit one sitting in place; returns problem keys, empty when saved.
+
+        The row keeps its id, so an edit never becomes a second sitting, and it
+        keeps the plan fingerprint it was imported with, so the screen can say
+        it no longer matches the plan. The subject and the date are not edited
+        here: the subject names the file he reads, and the date is the plan's
+        shape. Nothing is silently corrected — a refused value comes back as a
+        key the dialog shows next to the field.
+        """
+        if self.db is None:
+            return ["study.problem.missing"]
+        session = next(
+            (item for item in self.db.list_study_sessions() if item.id == session_id),
+            None,
+        )
+        if session is None:
+            return ["study.problem.missing"]
+
+        changes: dict = {}
+        if start_time is not None:
+            changes["start_time"] = str(start_time)
+        if duration_minutes is not None:
+            changes["duration_seconds"] = int(duration_minutes) * 60
+        if name is not None:
+            changes["name"] = str(name)
+        if allowed_apps is not None:
+            allowed = tuple(allowed_apps)
+            changes["allowed_apps"] = allowed
+            # An app he removed cannot stay a "studying app": the model refuses
+            # that pair, so the counted list is narrowed first, not after.
+            keep = {normalize_executable(name) for name in allowed}
+            changes["counted_apps"] = tuple(
+                app for app in session.counted_apps
+                if normalize_executable(app) in keep
+            )
+        if not changes:
+            return []
+
+        try:
+            updated = replace(session, **changes)
+        except (TypeError, ValueError) as exc:
+            return [_edit_problem_key(str(exc))]
+        # An app he removed from the allow-list cannot stay a "studying app":
+        # the model refuses that pair, and quietly dropping it is the honest
+        # reading of his edit rather than refusing the whole change.
+        updated = replace(
+            updated,
+            counted_apps=tuple(app for app in updated.counted_apps
+                               if app in updated.allowed_apps),
+        )
+        try:
+            self.db.update_study_session(updated)
+        except StudySessionDuplicate:
+            return ["study.edit_duplicate"]
+        except DatabaseError:
+            return ["study.problem.missing"]
+        return []
 
     def delete_study_session(self, session_id: int) -> bool:
         if self.db is None:
