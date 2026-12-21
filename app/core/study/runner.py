@@ -1,4 +1,4 @@
-"""The study-session state machine: remind, then hold the allow-list.
+"""The study-session state machine: remind, hold, pause, wait, cycle.
 
 One dated sitting at a time. The machine is driven by the monitor loop, once
 per tick, and its state is derived from the clock and the sessions table
@@ -7,15 +7,29 @@ is restarted mid-session must still enforce the session it is standing in the
 middle of, and a session that was missed because the machine was off must not
 invent a run that never happened.
 
-States are two, and the transition between them is the only place side effects
-happen:
+Four states, and every transition between them is where side effects happen:
 
-    IDLE --(a session's start time arrives)--> ACTIVE   reminder, allow-list on
-    ACTIVE --(its duration ends)--> IDLE                allow-list released
+    IDLE --(its start time arrives)--> ACTIVE      reminder, allow-list on
+    ACTIVE --(nobody there for a while)--> PAUSED   time stops, apps released
+    PAUSED --(he is back)--> ACTIVE                 time resumes, allow-list on
+    ACTIVE --(a Pomodoro break ends)--> WAITING     time stops, apps released
+    WAITING --(he presses continue)--> ACTIVE       work starts full, list on
+    ACTIVE --(its duration ends)--> IDLE            everything released
+
+PAUSED and WAITING are states, not gaps between states: both are audited, both
+are shown plainly, and in both the sitting's clock stands still. Nothing is
+counted as study or as absence while either holds, and nothing is closed.
 
 While ACTIVE every tick asks `AllowlistPolicy` who is outside the list and
 asks `ProcessCloser` to close them, politely first. Nothing is killed at the
 instant a session starts: the same graceful-then-force path the rules use.
+
+Pomodoro divides the sitting's own duration into work and break intervals, so
+breaks are counted inside the window, never added to it. Work behaves exactly
+as a session always did. A break releases the allow-list, stops the rain, and
+does not pause for being away, because a break is for leaving the desk. A work
+interval ending starts the break by itself; a break ending does not start
+work, because that direction is his to give.
 
 A run adopted after a restart does not re-remind: the reminder belongs to the
 moment the session starts, not to the moment the agent notices it.
@@ -24,7 +38,7 @@ moment the session starts, not to the moment the agent notices it.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
 
@@ -35,11 +49,11 @@ from app.core.study.activity import (
     ActivityTotals,
     StudyActivity,
     StudyActivityProbe,
-    StudyUiState,
     classify,
 )
-from app.core.study.models import StudySession
+from app.core.study.models import StudyPauseState, StudySession
 from app.core.study.policy import AllowlistPolicy
+from app.core.study.pomodoro import IntervalKind, PomodoroConfig, PomodoroInterval, interval_at
 from app.core.timeutils import local_day_str
 from app.database.db import Database
 
@@ -49,6 +63,13 @@ log = logging.getLogger(__name__)
 class SessionPhase(str, Enum):
     IDLE = "IDLE"
     ACTIVE = "ACTIVE"
+    PAUSED = "PAUSED"
+    WAITING = "WAITING"
+
+
+def session_key(session: StudySession) -> str:
+    """The key a sitting is stored under (activity, pauses, waits)."""
+    return f"{session.date}|{session.start_time}|{session.subject}|{session.name}"
 
 
 @dataclass(frozen=True)
@@ -60,13 +81,18 @@ class ActiveSession:
     ends: datetime
     elapsed_seconds: int
     remaining_seconds: int
+    #: Absence pause: time given back because nobody was there.
+    paused_seconds: int = 0
+    paused: bool = False
+    #: The wait after a break: time given back because he has not pressed
+    #: continue. `waiting` means the wait is live right now.
+    waited_seconds: int = 0
+    waiting: bool = False
+    waiting_seconds: int = 0
 
     @property
     def key(self) -> str:
-        return (
-            f"{self.session.date}|{self.session.start_time}|"
-            f"{self.session.subject}|{self.session.name}"
-        )
+        return session_key(self.session)
 
 
 @dataclass(frozen=True)
@@ -77,15 +103,26 @@ class StudyTick:
     active: ActiveSession | None = None
     started_now: bool = False
     ended_now: bool = False
+    pause_started: bool = False
+    resumed: bool = False
+    waiting_started: bool = False
     to_close: tuple[ProcessInfo, ...] = ()
     protected: tuple[tuple[ProcessInfo, str], ...] = ()
     closed: tuple[int, ...] = ()
     activity: StudyActivity | None = None
     totals: ActivityTotals | None = None
+    pomodoro: PomodoroInterval | None = None
 
     @property
     def running(self) -> bool:
         return self.active is not None
+
+    @property
+    def holding(self) -> bool:
+        """True when the allow-list is being enforced right now."""
+        if self.phase is not SessionPhase.ACTIVE:
+            return False
+        return self.pomodoro is None or self.pomodoro.is_work
 
 
 # ------------------------------------------------------------------ schedule
@@ -96,34 +133,78 @@ def _start_moment(session: StudySession) -> datetime:
     return day.replace(hour=hour, minute=minute).astimezone()
 
 
-def active_session(sessions: list[StudySession], now: datetime) -> ActiveSession | None:
-    """The session running at `now`, or None.
+def _moment(value: str | None) -> datetime | None:
+    """A stored moment as an aware datetime (naive rows get the local zone)."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:  # pragma: no cover - a hand-edited row
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.astimezone()
 
-    Sessions are local wall clock. When two sittings overlap (a plan can
-    contain that; the importer reports it rather than dropping it) the earlier
-    start wins, so the answer is stable from tick to tick instead of
-    alternating between two allow-lists.
+
+def active_session(
+    sessions: list[StudySession],
+    now: datetime,
+    states: dict[str, StudyPauseState] | None = None,
+) -> ActiveSession | None:
+    """The session running (or paused, or waiting) at `now`, or None.
+
+    Sessions are local wall clock. A sitting whose clock is frozen keeps its
+    window open: its remaining time stood still, so it stays a candidate until
+    that time is spent.
+
+    When more than one could be running (a plan can overlap; the importer
+    reports that rather than dropping it) a running sitting beats a frozen one,
+    and within each group the earliest start wins. That single rule gives the
+    behaviour asked for: a sitting that is paused or waiting never fights the
+    sitting that starts after it, and the answer is stable from tick to tick.
     """
     today = local_day_str(now)
+    states = states or {}
     running: list[ActiveSession] = []
+    frozen: list[ActiveSession] = []
     for session in sessions:
         if not session.enabled or session.date != today:
             continue
         started = _start_moment(session)
-        ends = started + timedelta(seconds=session.duration_seconds)
-        if started <= now < ends:
-            elapsed = int((now - started).total_seconds())
-            running.append(ActiveSession(
-                session=session,
-                started=started,
-                ends=ends,
-                elapsed_seconds=max(0, elapsed),
-                remaining_seconds=max(0, int((ends - now).total_seconds())),
-            ))
-    if not running:
+        if started > now:
+            continue
+        state = states.get(session_key(session), StudyPauseState())
+        paused_since = _moment(state.paused_since)
+        break_end = _moment(state.break_ends_at)
+        paused_now = max(0, int((now - paused_since).total_seconds())) if paused_since else 0
+        waiting = break_end is not None and now >= break_end
+        waiting_now = max(0, int((now - break_end).total_seconds())) if waiting else 0
+        given_back = int(state.paused_seconds) + paused_now + int(state.waited_seconds) + waiting_now
+        elapsed = int((now - started).total_seconds()) - given_back
+        remaining = session.duration_seconds - elapsed
+        if remaining <= 0:
+            continue
+        ends = (
+            now + timedelta(seconds=remaining)
+            if (paused_since is not None or waiting)
+            else started + timedelta(seconds=session.duration_seconds + given_back)
+        )
+        item = ActiveSession(
+            session=session,
+            started=started,
+            ends=ends,
+            elapsed_seconds=max(0, elapsed),
+            remaining_seconds=max(0, remaining),
+            paused_seconds=int(state.paused_seconds) + paused_now,
+            paused=paused_since is not None,
+            waited_seconds=int(state.waited_seconds) + waiting_now,
+            waiting=waiting,
+            waiting_seconds=waiting_now,
+        )
+        (frozen if (item.paused or item.waiting) else running).append(item)
+    group = running or frozen
+    if not group:
         return None
-    running.sort(key=lambda item: (item.started, item.session.id or 0))
-    return running[0]
+    group.sort(key=lambda item: (item.started, item.session.id or 0))
+    return group[0]
 
 
 def next_session(sessions: list[StudySession], now: datetime) -> ActiveSession | None:
@@ -161,6 +242,7 @@ class StudySessionMachine:
         probe: StudyActivityProbe | None = None,
         presence_seconds: int = 300,
         activity_flush_seconds: int = 15,
+        away_pause_seconds: int | None = None,
     ) -> None:
         self._db = db
         self._clock = clock
@@ -170,12 +252,16 @@ class StudySessionMachine:
         self._probe = probe or StudyActivityProbe()
         self._presence = max(30, int(presence_seconds))
         self._flush_every = max(1, int(activity_flush_seconds))
+        self._pause_after = away_pause_seconds  # None = read the setting
         self._phase: SessionPhase | None = None  # None = nothing observed yet
         self._key: str | None = None
         self._totals = ActivityTotals()
         self._last_tick_mono: float | None = None
         self._last_flush_mono: float | None = None
         self._activity: StudyActivity | None = None
+        self._away_seconds = 0.0
+        self._last_interval: tuple[str, int, int] | None = None
+        self._waiting_announced = False
         self.last_error = ""
 
     def set_probe(self, probe: StudyActivityProbe) -> None:
@@ -186,32 +272,85 @@ class StudySessionMachine:
     def sessions(self) -> list[StudySession]:
         return self._db.list_study_sessions(enabled_only=True)
 
+    def states(self) -> dict[str, StudyPauseState]:
+        return self._db.list_study_states()
+
+    def pomodoro_config(self) -> PomodoroConfig:
+        return PomodoroConfig.from_settings(self._db.get_setting)
+
+    def pause_after_seconds(self) -> int:
+        if self._pause_after is not None:
+            return max(0, int(self._pause_after))
+        return max(0, int(self._db.get_setting("study_away_pause_seconds", 120) or 0))
+
     def current(self) -> ActiveSession | None:
-        return active_session(self.sessions(), self._clock.local_now().astimezone())
+        return active_session(
+            self.sessions(), self._clock.local_now().astimezone(), self.states()
+        )
 
     def upcoming(self) -> ActiveSession | None:
         return next_session(self.sessions(), self._clock.local_now().astimezone())
 
+    def interval(self, active: ActiveSession) -> PomodoroInterval | None:
+        """The interval running now. A waiting sitting is between intervals."""
+        if active.waiting:
+            return None
+        return interval_at(
+            active.elapsed_seconds, self.pomodoro_config(),
+            session_remaining_seconds=active.remaining_seconds,
+        )
+
+    # -------------------------------------------------------------- the wait
+    def resume_break(self) -> bool:
+        """He pressed continue: the wait becomes counted, work starts full.
+
+        Nothing about the sitting's own time changes: the wait was frozen, so
+        the session carries on from exactly where it stopped.
+        """
+        active = self.current()
+        if active is None or not active.waiting:
+            return False
+        state = self._db.get_study_state(active.key)
+        self._db.set_study_state(
+            active.key,
+            replace(
+                state,
+                waited_seconds=int(state.waited_seconds) + active.waiting_seconds,
+                break_ends_at=None,
+            ),
+        )
+        self._audit("STUDY_BREAK_CONTINUED", "info",
+                    f"{active.key}: after waiting {active.waiting_seconds}s")
+        self._waiting_announced = False
+        self._last_interval = None
+        self._announce_work_start(active)
+        return True
+
     # ------------------------------------------------------------------- tick
     def tick(self, snapshot: SystemSnapshot) -> StudyTick:
         now = self._clock.local_now().astimezone()
-        active = active_session(self.sessions(), now)
+        active = active_session(self.sessions(), now, self.states())
         previous_phase = self._phase
         previous_key = self._key
 
         started_now = False
         ended_now = False
+        pause_started = False
+        resumed = False
+        waiting_started = False
+
         if active is None:
-            if previous_phase == SessionPhase.ACTIVE:
+            if previous_phase is not None and previous_phase is not SessionPhase.IDLE:
                 ended_now = True
                 self._flush_activity(force=True)
                 self._audit("STUDY_SESSION_ENDED", "info",
                             f"{previous_key or 'session'} released")
-                if self._closer is not None:
-                    for pid in self._closer.pending():
-                        self._closer.cancel(pid)
+                self._cancel_pending()
             self._phase = SessionPhase.IDLE
             self._key = None
+            self._away_seconds = 0.0
+            self._last_interval = None
+            self._waiting_announced = False
             self._last_tick_mono = self._clock.mono()
             return StudyTick(phase=SessionPhase.IDLE, ended_now=ended_now)
 
@@ -221,13 +360,18 @@ class StudySessionMachine:
             self._totals = ActivityTotals()
             self._last_tick_mono = None
             self._last_flush_mono = None
-        if previous_phase == SessionPhase.ACTIVE and previous_key != active.key:
+            self._away_seconds = 0.0
+            self._last_interval = None
+            self._waiting_announced = False
+        if previous_phase is not None and previous_phase is not SessionPhase.IDLE \
+                and previous_key != active.key:
             # One sitting gave way to another without a gap: release the first
             # before arming the second, so its reminder still belongs to it.
             ended_now = True
             self._audit("STUDY_SESSION_ENDED", "info",
                         f"{previous_key} replaced by {active.key}")
-        if previous_phase != SessionPhase.ACTIVE:
+            self._abandon_frozen_time(previous_key)
+        if previous_phase is None or previous_phase is SessionPhase.IDLE:
             started_now = True
             self._audit(
                 "STUDY_SESSION_STARTED", "info",
@@ -241,36 +385,97 @@ class StudySessionMachine:
             if started_now:
                 self._remind(active)
 
-        self._phase = SessionPhase.ACTIVE
         self._key = active.key
 
-        decision = self._policy.decide(snapshot, allowed_apps=active.session.allowed_apps)
-        closed: list[int] = []
-        if self._closer is not None and decision.pids_to_close:
-            self._closer.request(0, active.session.subject, decision.pids_to_close,
-                                 self._clock.mono())
-        if self._closer is not None:
-            for result in self._closer.poll(self._clock.mono()):
-                if result.ok:
-                    closed.append(result.pid)
-                self._audit(
-                    "STUDY_SESSION_CLOSE", "info" if result.ok else "warning",
-                    f"{result.rule_name} pid={result.pid} {result.method}",
-                )
+        now_mono = self._clock.mono()
+        delta = 0
+        if self._last_tick_mono is not None:
+            delta = int(max(0.0, now_mono - self._last_tick_mono))
 
         activity = self._classify(active, snapshot)
-        self._account(active, activity)
+        interval = self.interval(active)
+        pause_after = self.pause_after_seconds()
+
+        # --- the wait: frozen, and ended only by him -----------------------
+        if active.waiting:
+            if previous_phase is not SessionPhase.WAITING or not self._waiting_announced:
+                waiting_started = previous_phase is not SessionPhase.WAITING
+                self._enter_wait(active, previous_phase)
+            self._away_seconds = 0.0
+        elif previous_phase is SessionPhase.WAITING and previous_key == active.key:
+            # Continue was pressed between ticks; the machine catches up here.
+            resumed = True
+        # --- the absence pause, work time only ------------------------------
+        elif active.paused:
+            if activity != StudyActivity.AWAY:
+                self._resume(active, now)
+                resumed = True
+                # Re-read the sitting so this tick already reports it running
+                # again, with the remaining time it just got back.
+                active = active_session(self.sessions(), now, self.states()) or active
+            self._away_seconds = 0.0
+        elif pause_after > 0 and (interval is None or interval.is_work):
+            if activity == StudyActivity.AWAY:
+                self._away_seconds += delta
+                if self._away_seconds >= pause_after:
+                    self._pause(active, now)
+                    pause_started = True
+                    self._away_seconds = 0.0
+            else:
+                self._away_seconds = 0.0
+
+        if active.waiting:
+            phase = SessionPhase.WAITING
+        elif active.paused:
+            phase = SessionPhase.PAUSED
+        else:
+            phase = SessionPhase.ACTIVE
+
+        # A break's end is remembered while it runs, so a restart during the
+        # break still lands in the wait instead of quietly resuming work.
+        if interval is not None and not interval.is_work:
+            self._remember_break_end(active, interval, now)
+        elif interval is None and not active.waiting:
+            self._forget_break_end(active)
+
+        # --- the allow-list -------------------------------------------------
+        to_close: tuple[ProcessInfo, ...] = ()
+        protected: tuple[tuple[ProcessInfo, str], ...] = ()
+        if phase is SessionPhase.ACTIVE and (interval is None or interval.is_work):
+            decision = self._policy.decide(
+                snapshot, allowed_apps=active.session.allowed_apps
+            )
+            to_close = decision.to_close
+            protected = decision.protected
+            if self._closer is not None and decision.pids_to_close:
+                self._closer.request(0, active.session.subject,
+                                     decision.pids_to_close, now_mono)
+        else:
+            # Paused, waiting, or on a break: nothing is closed while he is
+            # away from the session, and anything in flight is cancelled.
+            self._cancel_pending()
+        closed = self._poll_closer()
+
+        if interval is not None:
+            self._note_interval(active, interval)
+
+        self._phase = phase
+        self._account(active, activity, delta, counting=phase is SessionPhase.ACTIVE)
 
         return StudyTick(
-            phase=SessionPhase.ACTIVE,
+            phase=phase,
             active=active,
             started_now=started_now,
             ended_now=ended_now,
-            to_close=decision.to_close,
-            protected=decision.protected,
+            pause_started=pause_started,
+            resumed=resumed,
+            waiting_started=waiting_started,
+            to_close=to_close,
+            protected=protected,
             closed=tuple(closed),
             activity=activity,
             totals=self._totals,
+            pomodoro=interval,
         )
 
     # --------------------------------------------------------------- helpers
@@ -285,13 +490,16 @@ class StudySessionMachine:
             presence_seconds=self._presence,
         )
 
-    def _account(self, active: ActiveSession, activity: StudyActivity) -> None:
-        """Add the elapsed tick to the sitting's totals, flushing now and then."""
+    def _account(self, active: ActiveSession, activity: StudyActivity, delta: int,
+                 *, counting: bool = True) -> None:
+        """Add the elapsed tick to the sitting's totals, flushing now and then.
+
+        A paused or waiting tick counts as neither study nor absence: it is
+        time the sitting gave back, so there is nothing to divide it into.
+        """
         now = self._clock.mono()
-        if self._last_tick_mono is not None:
-            delta = int(max(0.0, now - self._last_tick_mono))
-            if delta:
-                self._totals = self._totals.add(activity, delta)
+        if delta > 0 and counting:
+            self._totals = self._totals.add(activity, delta)
         self._last_tick_mono = now
         self._activity = activity
         if self._last_flush_mono is None:
@@ -311,6 +519,150 @@ class StudySessionMachine:
             self._last_flush_mono = self._clock.mono()
         except Exception:  # noqa: BLE001 - accounting must not stop enforcement
             log.warning("Could not store the study activity totals.", exc_info=True)
+
+    # ----------------------------------------------------------------- pauses
+    def _pause(self, active: ActiveSession, now: datetime) -> None:
+        state = self._db.get_study_state(active.key)
+        self._db.set_study_state(
+            active.key, replace(state, paused_since=now.isoformat())
+        )
+        self._audit(
+            "STUDY_SESSION_PAUSED", "info",
+            f"{active.key}: nobody at the machine for {self.pause_after_seconds()}s",
+        )
+        self._cancel_pending()
+
+    def _resume(self, active: ActiveSession, now: datetime) -> None:
+        state = self._db.get_study_state(active.key)
+        since = _moment(state.paused_since)
+        extra = max(0, int((now - since).total_seconds())) if since else 0
+        self._db.set_study_state(
+            active.key,
+            replace(state, paused_seconds=int(state.paused_seconds) + extra, paused_since=None),
+        )
+        self._audit("STUDY_SESSION_RESUMED", "info",
+                    f"{active.key}: back after {extra}s paused")
+
+    def _abandon_frozen_time(self, key: str | None) -> None:
+        """A sitting superseded by a later one drops its frozen time, so it
+        stops competing for the screen and its remaining time is spent."""
+        if not key:
+            return
+        state = self._db.get_study_state(key)
+        if state == StudyPauseState():
+            return
+        self._db.clear_study_state(key)
+        self._audit("STUDY_SESSION_SUPERSEDED", "info",
+                    f"{key}: the next sitting started while this one was frozen")
+
+    # ------------------------------------------------------------------ wait
+    def _remember_break_end(self, active: ActiveSession, interval: PomodoroInterval,
+                            now: datetime) -> None:
+        """Store when this break ends, so the wait survives a restart."""
+        end = (now + timedelta(seconds=interval.remaining_seconds)).replace(microsecond=0)
+        state = self._db.get_study_state(active.key)
+        stored = _moment(state.break_ends_at)
+        if stored is not None and abs((stored - end).total_seconds()) <= 1:
+            return
+        self._db.set_study_state(active.key, replace(state, break_ends_at=end.isoformat()))
+
+    def _forget_break_end(self, active: ActiveSession) -> None:
+        """No break is running and none is waited on: drop a stale marker."""
+        state = self._db.get_study_state(active.key)
+        if state.break_ends_at is None:
+            return
+        self._db.set_study_state(active.key, replace(state, break_ends_at=None))
+
+    def _enter_wait(self, active: ActiveSession, previous_phase: SessionPhase | None) -> None:
+        if previous_phase is not SessionPhase.WAITING:
+            self._audit(
+                "STUDY_SESSION_WAITING", "info",
+                f"{active.key}: break over, waiting for continue "
+                f"({active.waiting_seconds}s so far)",
+            )
+        self._cancel_pending()
+        if not self._waiting_announced:
+            self._waiting_announced = True
+            self._announce_wait(active)
+
+    # ------------------------------------------------------------- intervals
+    def _note_interval(self, active: ActiveSession, interval: PomodoroInterval) -> None:
+        """Speak only when the interval actually changes while we are watching.
+
+        The first tick of a sitting never announces: a session that just
+        started has already said so in its reminder, and a sitting adopted
+        after a restart is not starting now.
+        """
+        marker = (interval.kind.value, interval.index, interval.round_number)
+        first = self._last_interval is None
+        if marker == self._last_interval:
+            return
+        self._last_interval = marker
+        if first:
+            return
+        if interval.is_work:
+            self._announce_work_start(active)
+        else:
+            self._announce_break(active, interval)
+
+    def _announce_work_start(self, active: ActiveSession) -> None:
+        config = self.pomodoro_config()
+        self._notify(
+            "study.pomodoro_work_title",
+            "study.pomodoro_work_body",
+            subject=active.session.subject,
+            duration=self._duration(config.work_seconds),
+        )
+
+    def _announce_break(self, active: ActiveSession, interval: PomodoroInterval) -> None:
+        self._notify(
+            "study.pomodoro_break_title",
+            "study.pomodoro_break_body",
+            duration=self._duration(interval.length_seconds),
+        )
+
+    def _announce_wait(self, active: ActiveSession) -> None:
+        self._notify(
+            "study.break_over_title",
+            "study.break_over_body",
+            duration=self._duration(0),
+        )
+
+    def _notify(self, title_key: str, body_key: str, **kwargs) -> None:
+        if self._notifier is None:
+            return
+        from app.i18n import tr
+
+        try:
+            self._notifier.notify(tr(title_key), tr(body_key, **kwargs), urgent=False)
+        except Exception:  # noqa: BLE001 - a failed toast must not stop the session
+            log.warning("Could not deliver a study notification.", exc_info=True)
+
+    @staticmethod
+    def _duration(seconds: int) -> str:
+        from app.ui.viewmodel import format_duration
+
+        return format_duration(seconds)
+
+    # --------------------------------------------------------------- closing
+    def _poll_closer(self) -> list[int]:
+        closed: list[int] = []
+        if self._closer is None:
+            return closed
+        for result in self._closer.poll(self._clock.mono()):
+            if result.ok:
+                closed.append(result.pid)
+            self._audit(
+                "STUDY_SESSION_CLOSE", "info" if result.ok else "warning",
+                f"{result.rule_name} pid={result.pid} {result.method}",
+            )
+        return closed
+
+    def _cancel_pending(self) -> None:
+        if self._closer is None:
+            return
+        for pid in self._closer.pending():
+            self._closer.cancel(pid)
 
     def _remind(self, active: ActiveSession) -> None:
         if self._notifier is None:

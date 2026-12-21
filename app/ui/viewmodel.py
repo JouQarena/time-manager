@@ -719,6 +719,12 @@ class SessionRow:
     duration_label: str
     allowed_label: str
     active: bool = False
+    #: The running sitting is paused: it still owns its window, and its time
+    #: is standing still until he comes back.
+    paused: bool = False
+    #: The sitting is waiting for him after a break: also standing still, and
+    #: ended only by pressing continue.
+    waiting: bool = False
     #: Where the time went, worded as an estimate. Empty when nothing is
     #: recorded yet: an unrecorded sitting is not a zero.
     focus_label: str = ""
@@ -782,6 +788,10 @@ def sessions_view(snapshot, now: datetime | None = None) -> SessionsView:
             duration_label=format_duration(duration),
             allowed_label=", ".join(item.get("allowed_apps") or []) or tr("study.allowed_none"),
             active=bool(active_id is not None and item.get("id") == active_id),
+            paused=bool(active_id is not None and item.get("id") == active_id
+                        and isinstance(active, dict) and active.get("paused")),
+            waiting=bool(active_id is not None and item.get("id") == active_id
+                         and isinstance(active, dict) and active.get("waiting")),
             focus_label=focus_label(totals_by_key.get(session_key(item))),
         )
         if day < today_key:
@@ -805,11 +815,41 @@ def sessions_view(snapshot, now: datetime | None = None) -> SessionsView:
         count_label=tr("study.count", count=len(raw)),
     )
     if isinstance(active, dict):
-        view = replace(view, banner=(
-            f"{tr('study.now')} · {active.get('subject', '')} · "
+        if active.get("waiting"):
+            head = tr("study.waiting")
+        elif active.get("paused"):
+            head = tr("study.paused")
+        else:
+            head = tr("study.now")
+        lines = [
+            head
+            + f" · {active.get('subject', '')} · "
             + tr("study.left", duration=format_duration(int(active.get("remaining_seconds") or 0)))
             + " · " + tr("study.ends_at", time=str(active.get("ends_at") or "")[11:16])
-        ))
+        ]
+        interval = active.get("pomodoro")
+        if isinstance(interval, dict):
+            key = {
+                "WORK": "study.interval_work",
+                "BREAK": "study.interval_break",
+                "LONG_BREAK": "study.interval_long_break",
+            }.get(str(interval.get("kind") or ""), "study.interval_work")
+            lines.append(tr(key, duration=format_duration(
+                int(interval.get("remaining_seconds") or 0))))
+        plan = active.get("pomodoro_plan")
+        if isinstance(plan, dict):
+            lines.append(tr(
+                "study.plan_split",
+                work=format_duration(int(plan.get("work_seconds") or 0)),
+                rest=format_duration(int(plan.get("break_seconds") or 0)),
+            ))
+        if active.get("waiting"):
+            lines.append(tr("study.waiting_hint"))
+        elif active.get("paused"):
+            lines.append(tr("study.paused_reason") + " " + tr("study.paused_resume"))
+        elif isinstance(interval, dict) and interval.get("kind") != "WORK":
+            lines.append(tr("study.break_release"))
+        view = replace(view, banner="\n".join(lines))
     else:
         upcoming_next = getattr(snapshot, "study_next", None)
         if isinstance(upcoming_next, dict):

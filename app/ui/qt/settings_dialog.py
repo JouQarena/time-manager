@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.config.settings import save_settings
+from app.core.study.pomodoro import PRESETS
 from app.i18n import current_language, tr
 from app.service import AgentService
 from app.ui.qt.appearance import appearance_manager, apply_theme_for, theme_choices
@@ -28,6 +29,7 @@ from app.ui.qt.language import (apply_language_for, language_choices,
                                 language_manager)
 from app.ui.qt.widgets import (ComboBox, match_input_height,
                                plain_field)
+from app.ui.viewmodel import format_duration
 
 
 def _hint(text: str) -> QLabel:
@@ -234,6 +236,58 @@ class SettingsDialog(QDialog):
         sound_form.addRow("", self.sound_hint)
         self._form_column.addWidget(self.sound_box)
 
+        # ------------------------------------------------- study pause + cycle
+        self.cycle_box = QGroupBox()
+        cycle_form = QFormLayout(self.cycle_box)
+
+        self.pause_after = plain_field(QSpinBox())
+        self.pause_after.setRange(0, 240)
+        self.pause_after.setValue(service.study_away_pause_seconds() // 60)
+        self.pause_after.valueChanged.connect(self._save_pause_after)
+        self._pause_label = QLabel()
+        cycle_form.addRow(self._pause_label, self.pause_after)
+        self.pause_hint = _hint("")
+        cycle_form.addRow("", self.pause_hint)
+
+        config = service.study_pomodoro()
+        self.pomodoro_enabled = QCheckBox()
+        self.pomodoro_enabled.setChecked(config.enabled)
+        self.pomodoro_enabled.toggled.connect(self._save_cycle)
+        cycle_form.addRow("", self.pomodoro_enabled)
+
+        self.work_minutes = plain_field(QSpinBox())
+        self.work_minutes.setRange(1, 24 * 60)
+        self.work_minutes.setValue(config.work_minutes)
+        self.work_minutes.valueChanged.connect(self._save_cycle)
+        self._work_label = QLabel()
+        cycle_form.addRow(self._work_label, self.work_minutes)
+
+        self.break_minutes = plain_field(QSpinBox())
+        self.break_minutes.setRange(1, 24 * 60)
+        self.break_minutes.setValue(config.break_minutes)
+        self.break_minutes.valueChanged.connect(self._save_cycle)
+        self._break_label = QLabel()
+        cycle_form.addRow(self._break_label, self.break_minutes)
+
+        quick_row = QHBoxLayout()
+        self.quick_buttons: list[QPushButton] = []
+        for label, (work, rest) in PRESETS.items():
+            button = QPushButton(label)
+            button.setObjectName("Ghost")
+            button.clicked.connect(
+                lambda _checked=False, w=work, r=rest: self._use_quick_split(w, r)
+            )
+            quick_row.addWidget(button)
+            self.quick_buttons.append(button)
+        quick_holder = QWidget()
+        quick_holder.setLayout(quick_row)
+        self._quick_label = QLabel()
+        cycle_form.addRow(self._quick_label, quick_holder)
+
+        self.cycle_hint = _hint("")
+        cycle_form.addRow("", self.cycle_hint)
+        self._form_column.addWidget(self.cycle_box)
+
         # ------------------------------------------------- strict protection
         self.protect_box = QGroupBox()
         protect_form = QFormLayout(self.protect_box)
@@ -352,6 +406,15 @@ class SettingsDialog(QDialog):
         if not self.sound_path.text():
             self.sound_path.setPlaceholderText(tr("set.study_sound_builtin"))
 
+        self.cycle_box.setTitle(tr("set.group_study_cycle"))
+        self._pause_label.setText(tr("set.study_pause_after"))
+        self.pause_hint.setText(tr("set.study_pause_off"))
+        self.pomodoro_enabled.setText(tr("set.study_pomodoro"))
+        self._work_label.setText(tr("set.study_pomodoro_work"))
+        self._break_label.setText(tr("set.study_pomodoro_break"))
+        self._quick_label.setText(tr("set.study_pomodoro_quick"))
+        self.cycle_hint.setText(tr("set.study_pomodoro_hint"))
+
         self.protect_box.setTitle(tr("set.group_strict"))
         self.watchdog.setText(tr("set.watchdog"))
         hint = tr("set.protect_hint")
@@ -408,6 +471,40 @@ class SettingsDialog(QDialog):
         self.sound_enabled.setChecked(True)
         self.sound_path.setText(stored)
         self.sound_path.setPlaceholderText("")
+
+    def _save_pause_after(self, minutes: int) -> None:
+        """How long nobody at the machine pauses a session. 0 keeps it running."""
+        self.service.set_study_away_pause_seconds(int(minutes) * 60)
+        _say(self.message, "")
+
+    def _save_cycle(self) -> None:
+        """Store the split, or say why it cannot be stored and point at the field.
+
+        The numbers are his; nothing is corrected behind his back. A refused
+        value stays on screen with the reason next to it, so he can change it
+        himself.
+        """
+        work = int(self.work_minutes.value())
+        rest = int(self.break_minutes.value())
+        self.service.set_study_pomodoro_enabled(bool(self.pomodoro_enabled.isChecked()))
+        problems = self.service.study_pomodoro_problems(work, rest)
+        if problems:
+            field, key = problems[0]
+            widget = self.work_minutes if field == "work" else self.break_minutes
+            widget.setFocus()
+            shortest = self.service.shortest_study_session_seconds() or 0
+            _say(self.message, tr(key, duration=format_duration(shortest)), "warn")
+            return
+        self.service.set_study_pomodoro_split(work, rest)
+        _say(self.message, "")
+
+    def _use_quick_split(self, work: int, rest: int) -> None:
+        """A starting point, not a mode: it just fills the two numbers."""
+        for spin, value in ((self.work_minutes, work), (self.break_minutes, rest)):
+            spin.blockSignals(True)
+            spin.setValue(value)
+            spin.blockSignals(False)
+        self._save_cycle()
 
     def _toggle_sound(self, enabled: bool) -> None:
         """The switch: off means silence for every future session too."""

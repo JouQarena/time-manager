@@ -333,6 +333,7 @@ class MainWindow(QMainWindow):
 
         self.sessions = SessionsPage()
         self.sessions.import_requested.connect(self._import_study_plan)
+        self.sessions.continue_requested.connect(self._continue_study_break)
         self.sessions.delete_requested.connect(self._delete_study_session)
         self.pages.addWidget(self.sessions)
 
@@ -453,6 +454,11 @@ class MainWindow(QMainWindow):
         """Rebuild the study sessions screen from the stored plan."""
         self.sessions.refresh(self.service.snapshot(), self.service.clock.local_now())
 
+    def _continue_study_break(self) -> None:
+        """He pressed كمل on the ring: work starts full, the list applies again."""
+        if self.service.resume_study_break():
+            self.refresh_sessions()
+
     # ------------------------------------------------- study reader + sound
     def _sync_study(self, snapshot) -> None:
         """Open the reader for a running session, close it when it ends."""
@@ -467,7 +473,14 @@ class MainWindow(QMainWindow):
             self._open_study_reader(active)
         if self._study_window is not None:
             self._study_window.set_remaining(int(active.get("remaining_seconds") or 0))
-        self._start_study_sound()
+        # The rain belongs to work time. A break is his to use the machine, and
+        # a paused sitting is not running, so both go quiet.
+        pomodoro = active.get("pomodoro")
+        on_break = isinstance(pomodoro, dict) and pomodoro.get("kind") != "WORK"
+        if active.get("paused") or active.get("waiting") or on_break:
+            self._stop_study_sound()
+        else:
+            self._start_study_sound()
 
     def _open_study_reader(self, active: dict) -> None:
         from app.core.study.models import StudySession

@@ -16,13 +16,13 @@ import threading
 from pathlib import Path
 
 from app.core.rules.models import Rule
-from app.core.study.models import StudySession
+from app.core.study.models import StudyPauseState, StudySession
 from app.core.timeutils import monotonic, utcnow_iso
 from app.core.types import RuleState
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 _SCHEMA_SQL = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
 
 # v4 (weekly limits): SQLite cannot relax a table CHECK in place, so an
@@ -110,6 +110,18 @@ CREATE TABLE IF NOT EXISTS study_progress (
 );
 """
 
+# v7 (study pauses): the same DDL schema.sql carries, for an older profile.
+_STUDY_PAUSES_V7 = """
+CREATE TABLE IF NOT EXISTS study_pauses (
+    session_key    TEXT PRIMARY KEY,
+    paused_seconds INTEGER NOT NULL DEFAULT 0,
+    paused_since   TEXT NULL,
+    waited_seconds INTEGER NOT NULL DEFAULT 0,
+    break_ends_at  TEXT NULL,
+    updated_at     TEXT NOT NULL
+);
+"""
+
 DEFAULT_SETTINGS: dict[str, object] = {
     "monitoring_interval": 1.0,
     "default_warning_seconds": [600, 300, 60],
@@ -163,6 +175,18 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "ipc_rate_limit_window": 10.0,
     # Tab events only count while a browser owns the foreground window.
     "require_browser_foreground": True,
+    # --- Study sessions ----------------------------------------------------
+    # Away from the machine for this long during a session, and the session
+    # pauses: its remaining time freezes and its allow-list releases. 0 = the
+    # session runs straight through, whatever the focus signals say.
+    "study_away_pause_seconds": 120,
+    # Pomodoro inside a session. A preset decides the split; `custom` reads the
+    # two numbers he typed. Off means the session runs straight through.
+    "study_pomodoro_enabled": True,
+    "study_pomodoro_preset": "25/5",
+    "study_pomodoro_work_seconds": 25 * 60,
+    "study_pomodoro_break_seconds": 5 * 60,
+    "study_pomodoro_cycles": 4,
     # --- Study sound -------------------------------------------------------
     # On by default: a session has rain without him choosing anything. The
     # path is "" while he is using the built-in loop.
@@ -242,6 +266,8 @@ class Database:
             self._migrate_study_sessions()
         if current < 6:
             self._migrate_study_progress()
+        if current < 7:
+            self._migrate_study_pauses()
         if current < SCHEMA_VERSION:
             self._conn.execute(
                 "INSERT OR REPLACE INTO schema_version(version, applied_at) VALUES(?, ?)",
@@ -302,6 +328,35 @@ class Database:
             return
         log.info("Migrating the database to schema v6 (study progress).")
         self._conn.executescript(_STUDY_PROGRESS_V6)
+        self._conn.commit()
+
+    def _migrate_study_pauses(self) -> None:
+        """v6 -> v7: remember a sitting's frozen time across a restart.
+
+        Idempotent both ways: a profile that never had the table gets it whole,
+        and one that ran an earlier v7 (pause columns only) gains the wait
+        columns in place.
+        """
+        assert self._conn is not None
+        row = self._conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='study_pauses'"
+        ).fetchone()
+        if row is None:
+            log.info("Migrating the database to schema v7 (study pauses).")
+            self._conn.executescript(_STUDY_PAUSES_V7)
+            self._conn.commit()
+            return
+        columns = {item["name"] for item in self._conn.execute(
+            "PRAGMA table_info(study_pauses)")}
+        for name, ddl in (
+            ("waited_seconds", "INTEGER NOT NULL DEFAULT 0"),
+            ("break_ends_at", "TEXT NULL"),
+        ):
+            if name not in columns:
+                log.info("Adding study_pauses.%s (schema v7).", name)
+                self._conn.execute(
+                    f"ALTER TABLE study_pauses ADD COLUMN {name} {ddl}"  # noqa: S608
+                )
         self._conn.commit()
 
     def _seed_settings(self) -> None:
@@ -524,6 +579,49 @@ class Database:
                  int(totals.get("away_seconds", 0)), utcnow_iso()),
             )
             self.conn.commit()
+
+    def get_study_state(self, session_key: str) -> StudyPauseState:
+        """One sitting's frozen time (zeros when nothing was ever recorded)."""
+        with self._lock:
+            row = self.conn.execute(
+                """SELECT paused_seconds,paused_since,waited_seconds,break_ends_at
+                   FROM study_pauses WHERE session_key=?""",
+                (str(session_key),),
+            ).fetchone()
+        if not row:
+            return StudyPauseState()
+        return _study_state(row)
+
+    def set_study_state(self, session_key: str, state: StudyPauseState) -> None:
+        """Write a sitting's frozen time whole: nothing here is partial."""
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO study_pauses(session_key,paused_seconds,paused_since,
+                                            waited_seconds,break_ends_at,updated_at)
+                   VALUES(?,?,?,?,?,?) ON CONFLICT(session_key) DO UPDATE SET
+                   paused_seconds=excluded.paused_seconds,
+                   paused_since=excluded.paused_since,
+                   waited_seconds=excluded.waited_seconds,
+                   break_ends_at=excluded.break_ends_at,
+                   updated_at=excluded.updated_at""",
+                (str(session_key), max(0, int(state.paused_seconds)), state.paused_since,
+                 max(0, int(state.waited_seconds)), state.break_ends_at, utcnow_iso()),
+            )
+            self.conn.commit()
+
+    def clear_study_state(self, session_key: str) -> None:
+        with self._lock:
+            self.conn.execute("DELETE FROM study_pauses WHERE session_key=?", (str(session_key),))
+            self.conn.commit()
+
+    def list_study_states(self) -> dict[str, StudyPauseState]:
+        """Every stored sitting state, keyed the way sessions are keyed."""
+        with self._lock:
+            rows = self.conn.execute(
+                """SELECT session_key,paused_seconds,paused_since,waited_seconds,break_ends_at
+                   FROM study_pauses"""
+            ).fetchall()
+        return {str(row["session_key"]): _study_state(row) for row in rows}
 
     def get_study_page(self, pdf_path: str) -> int | None:
         """The page he last reached in this file, or None if he never opened it."""
@@ -877,3 +975,13 @@ class Database:
                 except OSError:
                     pass
             return target
+
+
+def _study_state(row) -> StudyPauseState:
+    """A study_pauses row as the state model."""
+    return StudyPauseState(
+        paused_seconds=int(row["paused_seconds"] or 0),
+        paused_since=str(row["paused_since"]) if row["paused_since"] else None,
+        waited_seconds=int(row["waited_seconds"] or 0),
+        break_ends_at=str(row["break_ends_at"]) if row["break_ends_at"] else None,
+    )

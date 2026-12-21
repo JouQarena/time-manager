@@ -48,6 +48,12 @@ from app.core.rules.models import Rule
 from app.core.study.importer import ImportResult, import_study_plan
 from app.core.study.models import StudySession
 from app.core.study.policy import AllowlistPolicy
+from app.core.study.pomodoro import (
+    PomodoroConfig,
+    interval_at,
+    pomodoro_split,
+    split_problems,
+)
 from app.core.study.runner import (
     ActiveSession,
     StudySessionMachine,
@@ -242,7 +248,11 @@ class AgentAlreadyRunning(RuntimeError):
         self.pid = pid
 
 
-def _session_payload(item: ActiveSession | None) -> dict | None:
+def _session_payload(
+    item: ActiveSession | None,
+    interval=None,
+    config=None,
+) -> dict | None:
     """One sitting as the status surface shows it (None when there is none)."""
     if item is None:
         return None
@@ -252,7 +262,19 @@ def _session_payload(item: ActiveSession | None) -> dict | None:
         "ends_at": item.ends.isoformat(),
         "elapsed_seconds": item.elapsed_seconds,
         "remaining_seconds": item.remaining_seconds,
+        "paused": item.paused,
+        "paused_seconds": item.paused_seconds,
+        "waiting": item.waiting,
+        "waited_seconds": item.waited_seconds,
     })
+    if interval is not None:
+        payload["pomodoro"] = interval.to_dict()
+    if config is not None and config.enabled:
+        work, rest = pomodoro_split(item.session.duration_seconds, config)
+        payload["pomodoro_plan"] = {
+            "work_seconds": work,
+            "break_seconds": rest,
+        }
     return payload
 
 
@@ -786,6 +808,52 @@ class AgentService:
         self.db.update_study_session(session)
         return session.id
 
+    # ---------------------------------------------------- study pause + cycle
+    def study_away_pause_seconds(self) -> int:
+        """How long nobody at the machine pauses a session. 0 turns it off."""
+        if self.db is None:
+            return 0
+        return max(0, int(self.db.get_setting("study_away_pause_seconds", 120) or 0))
+
+    def set_study_away_pause_seconds(self, seconds: int) -> None:
+        if self.db is not None:
+            self.db.set_setting("study_away_pause_seconds", max(0, int(seconds)))
+
+    def study_pomodoro(self) -> PomodoroConfig:
+        if self.db is None:
+            return PomodoroConfig()
+        return PomodoroConfig.from_settings(self.db.get_setting)
+
+    def set_study_pomodoro_enabled(self, enabled: bool) -> None:
+        if self.db is not None:
+            self.db.set_setting("study_pomodoro_enabled", bool(enabled))
+
+    def shortest_study_session_seconds(self) -> int | None:
+        """The shortest sitting in the plan: the window a work interval must fit."""
+        if self.db is None:
+            return None
+        durations = [
+            int(item.duration_seconds)
+            for item in self.db.list_study_sessions(enabled_only=True)
+        ]
+        return min(durations) if durations else None
+
+    def study_pomodoro_problems(self, work_minutes: int,
+                                break_minutes: int) -> list[tuple[str, str]]:
+        """(field, i18n key) for every reason a split cannot be saved."""
+        return split_problems(
+            work_minutes, break_minutes, self.shortest_study_session_seconds()
+        )
+
+    def set_study_pomodoro_split(self, work_minutes: int, break_minutes: int) -> None:
+        """His own two numbers. Nonsense is refused, never quietly corrected."""
+        problems = self.study_pomodoro_problems(work_minutes, break_minutes)
+        if problems:
+            raise ValueError(problems[0][1])
+        if self.db is not None:
+            self.db.set_setting("study_pomodoro_work_seconds", int(work_minutes) * 60)
+            self.db.set_setting("study_pomodoro_break_seconds", int(break_minutes) * 60)
+
     # ------------------------------------------------------- study sound
     def study_sound_enabled(self) -> bool:
         """Whether a session plays a sound at all. On by default."""
@@ -839,6 +907,12 @@ class AgentService:
         """Silence, and it stays silent across sessions until he turns it on."""
         if self.db is not None:
             self.db.set_setting(STUDY_SOUND_ENABLED_KEY, False)
+
+    def resume_study_break(self) -> bool:
+        """He pressed continue after a break. Work starts full, from where he was."""
+        if self.study is None:
+            return False
+        return self.study.resume_break()
 
     def delete_study_session(self, session_id: int) -> bool:
         if self.db is None:
@@ -980,7 +1054,18 @@ class AgentService:
                 snap.study_sessions = [item.to_dict() for item in sessions]
                 enabled = [item for item in sessions if item.enabled]
                 now_local = self.clock.local_now().astimezone()
-                snap.study_active = _session_payload(active_session(enabled, now_local))
+                config = PomodoroConfig.from_settings(self.db.get_setting)
+                pauses = self.db.list_study_states()
+                active = active_session(enabled, now_local, pauses)
+                interval = None
+                if active is not None and not active.waiting:
+                    # A waiting sitting is between intervals: there is nothing
+                    # running to show, and the ring says "continue" instead.
+                    interval = interval_at(
+                        active.elapsed_seconds, config,
+                        session_remaining_seconds=active.remaining_seconds,
+                    )
+                snap.study_active = _session_payload(active, interval, config)
                 snap.study_next = _session_payload(next_session(enabled, now_local))
                 snap.study_activity = self.db.list_study_activity()
             except Exception:  # noqa: BLE001 - a broken plan must not hide status

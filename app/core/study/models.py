@@ -193,3 +193,26 @@ class StudySession:
             "counted_apps": list(self.counted_apps),
             "enabled": self.enabled,
         }
+
+
+@dataclass(frozen=True)
+class StudyPauseState:
+    """One sitting's frozen time: absence pauses and the wait after a break.
+
+    Both freeze the sitting's own clock, for the same reason: the time he is
+    not studying is not spent study time. They differ in how they end.
+
+    * `paused_since` is an absence pause: it ends by itself when he is back.
+    * `break_ends_at` is the moment the break he is on finishes. Past that
+      moment the session waits for him: it does not resume, and nothing is
+      closed, until he presses continue. The wait time is not stored as it
+      happens; it is derived from this moment, so a restart during the wait
+      changes nothing.
+
+    `paused_seconds` and `waited_seconds` are the totals already given back.
+    """
+
+    paused_seconds: int = 0
+    paused_since: str | None = None
+    waited_seconds: int = 0
+    break_ends_at: str | None = None

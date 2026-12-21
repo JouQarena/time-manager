@@ -1287,3 +1287,42 @@ def test_reports_without_rules_say_so_instead_of_showing_zeros(qapp):
     assert page.empty.isVisible() or not page.rules_panel.isVisible()
     assert page.tile_cards[0].sub.text() == "recorded days: 0"
     assert page.tile_cards[1].value.text() == "-"
+
+
+# ------------------------------------------------------- study ring and wait
+def test_sessions_ring_shows_the_wait_and_forwards_continue(qapp):
+    from types import SimpleNamespace
+
+    from app.i18n import tr
+    from app.ui.qt.sessions import SessionsPage
+
+    page = SessionsPage()
+    page.show()
+    pressed: list[bool] = []
+    page.continue_requested.connect(lambda: pressed.append(True))
+    row = {"id": 1, "date": "2026-12-21", "start_time": "16:00",
+           "duration_seconds": 3600, "subject": "منطق", "name": "منطق · صفحة 1",
+           "allowed_apps": ["timemanagertray.exe"]}
+    active = dict(row, remaining_seconds=1200, ends_at="2026-12-21T17:00:00",
+                  paused=False, waiting=True, pomodoro=None)
+    page.refresh(SimpleNamespace(
+        study_sessions=[row], study_activity={}, study_active=active,
+        study_next=None,
+    ))
+    assert not page.ring.isHidden()
+    assert page.ring._action == tr("study.continue")
+    page.ring.continue_requested.emit()
+    assert pressed == [True]
+
+    # A running interval draws its own time, and the name under the circle.
+    page.refresh(SimpleNamespace(
+        study_sessions=[row], study_activity={}, study_next=None,
+        study_active=dict(active, waiting=False, pomodoro={
+            "kind": "BREAK", "index": 1, "round": 1,
+            "remaining_seconds": 240, "length_seconds": 300,
+        }),
+    ))
+    assert page.ring._waiting is False
+    assert page.ring._name == tr("study.interval_break_name")
+    assert page.ring.remaining == 240 and page.ring.length == 300
+    page.close()

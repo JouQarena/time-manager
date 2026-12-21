@@ -179,3 +179,14 @@ CREATE TABLE IF NOT EXISTS study_activity (
     away_seconds    INTEGER NOT NULL DEFAULT 0,
     updated_at      TEXT NOT NULL
 );
+
+-- v7 (study pauses): a sitting that pauses because nobody is there.
+-- `paused_seconds` is time already given back; `paused_since` is set while the
+-- pause is live, so the remaining duration freezes instead of draining into an
+-- empty chair. One row per sitting, keyed the way study_activity is keyed.
+CREATE TABLE IF NOT EXISTS study_pauses (
+    session_key    TEXT PRIMARY KEY,
+    paused_seconds INTEGER NOT NULL DEFAULT 0,
+    paused_since   TEXT NULL,
+    updated_at     TEXT NOT NULL
+);
