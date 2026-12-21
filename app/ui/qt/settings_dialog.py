@@ -29,6 +29,7 @@ from app.service import AgentService
 from app.ui.qt.appearance import appearance_manager, apply_theme_for, theme_choices
 from app.ui.qt.language import (apply_language_for, language_choices,
                                 language_manager)
+from app.ui.qt.fonts import available as fonts_available
 from app.ui.qt.widgets import (ComboBox, match_input_height,
                                plain_field)
 from app.ui.viewmodel import format_duration
@@ -191,6 +192,18 @@ class SettingsDialog(QDialog):
         self.startup = QCheckBox()
         self.startup.setChecked(bool(service.settings.launch_at_startup))
         general_form.addRow("", self.startup)
+
+        self.font_combo = ComboBox()
+        self._font_keys: list[str] = []
+        for key, label in fonts_available():
+            self._font_keys.append(key)
+            self.font_combo.addItem(label or tr("set.font_default"), key)
+        saved_font = str(self._setting("ui_font", "") or "")
+        if saved_font in self._font_keys:
+            self.font_combo.setCurrentIndex(self._font_keys.index(saved_font))
+        self.font_combo.currentIndexChanged.connect(self._apply_font)
+        self._font_label = QLabel()
+        general_form.addRow(self._font_label, self.font_combo)
 
         self.notifications = QCheckBox()
         self.notifications.setChecked(bool(self._setting("notifications_enabled", True)))
@@ -396,6 +409,7 @@ class SettingsDialog(QDialog):
         self.general_box.setTitle(tr("set.group_general"))
         self.startup.setText(tr("set.startup"))
         self.notifications.setText(tr("set.notifications"))
+        self._font_label.setText(tr("set.font"))
         self.backup_button.setText(tr("set.backup_now"))
         self._data_label.setText(tr("set.data"))
 
@@ -517,6 +531,19 @@ class SettingsDialog(QDialog):
             spin.setValue(value)
             spin.blockSignals(False)
         self._save_cycle()
+
+    def _apply_font(self, index: int) -> None:
+        """Apply the chosen face to the whole app at once, so he can see it."""
+        if index < 0 or index >= len(self._font_keys):
+            return
+        key = self._font_keys[index]
+        from PySide6.QtWidgets import QApplication
+
+        from app.ui.qt import fonts
+
+        applied = fonts.apply(QApplication.instance(), key)
+        self._set_setting("ui_font", key if (key == "" or applied) else "")
+        self.font_combo.setToolTip(applied or tr("set.font_default"))
 
     def _toggle_sound(self, enabled: bool) -> None:
         """The switch: off means silence for every future session too."""

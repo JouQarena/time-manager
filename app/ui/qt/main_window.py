@@ -362,6 +362,18 @@ class MainWindow(QMainWindow):
         self._exe_paths_at = 0.0
         self._empty: EmptyState | None = None
 
+        # The face he chose, applied before anything is shown, so the window
+        # never appears in one font and changes under him.
+        try:
+            from PySide6.QtWidgets import QApplication
+
+            from app.ui.qt import fonts
+
+            fonts.apply(QApplication.instance(),
+                        str(self.service.db.get_setting("ui_font", "") or ""))
+        except Exception:  # noqa: BLE001 - a missing face must not stop the GUI
+            log.debug("Could not apply the chosen font.", exc_info=True)
+
         self.refresh_timer = QTimer(self)
         self.refresh_timer.timeout.connect(self.refresh)
         self.refresh_timer.start(REFRESH_MS)

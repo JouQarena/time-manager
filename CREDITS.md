@@ -28,5 +28,25 @@ under the signal's own sample-to-sample steps), and it is played through
 `QSoundEffect`, which repeats the loaded buffer in the audio thread without a
 gap.
 
-Nothing else in this repository is third-party material: the icons, the
-browser extension and the fonts are the project's own.
+## Typefaces
+
+`assets/fonts/` carries four Arabic-capable faces, offered as a choice in
+Settings. Each was downloaded from the Google Fonts repository folder that
+holds the family's own licence file, and each licence file ships beside the
+font in `assets/fonts/licenses/`.
+
+| Family | Files | Source (font + licence) | Licence |
+| --- | --- | --- | --- |
+| Noto Sans Arabic | `NotoSansArabic.ttf` (variable) | https://github.com/google/fonts/tree/main/ofl/notosansarabic | SIL Open Font License 1.1 |
+| IBM Plex Sans Arabic | `IBMPlexSansArabic-Regular.ttf`, `-Bold.ttf` | https://github.com/google/fonts/tree/main/ofl/ibmplexsansarabic | SIL Open Font License 1.1 |
+| Tajawal | `Tajawal-Regular.ttf`, `-Bold.ttf` | https://github.com/google/fonts/tree/main/ofl/tajawal | SIL Open Font License 1.1 |
+| Almarai | `Almarai-Regular.ttf`, `-Bold.ttf` | https://github.com/google/fonts/tree/main/ofl/almarai | SIL Open Font License 1.1 |
+| Cairo | `Cairo.ttf` (variable) | https://github.com/google/fonts/tree/main/ofl/cairo | SIL Open Font License 1.1 |
+
+The OFL allows redistribution, including inside a packaged application, with
+the licence text and the copyright notice kept alongside the font, and with
+the font not sold on its own. Nothing here is modified: the files ship byte
+for byte as published, and the app only names them.
+
+Nothing else in this repository is third-party material: the icons and the
+browser extension are the project's own.

@@ -86,6 +86,9 @@ datas = [
     # bundle_dir()/assets, which is this same folder once frozen; without this
     # line the packaged build would have the feature and not the file.
     (str(ROOT / "assets" / "rain-loop.wav"), "assets"),
+    # Bundled typefaces and their licences: the font row in Settings must work
+    # in the packaged build, not only from source.
+    (str(ROOT / "assets" / "fonts"), "assets/fonts"),
 ]
 
 icon_opt = str(ROOT / "assets" / "app.ico") if is_windows else None
