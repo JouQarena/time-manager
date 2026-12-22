@@ -478,7 +478,7 @@ class MainWindow(QMainWindow):
 
     def _edit_study_session(self, session_id: int) -> None:
         """Change one imported sitting in place: same row, marked as changed."""
-        from app.ui.qt.session_editor import SessionEditDialog
+        from app.ui.qt.session_editor import BookPicker, SessionEditDialog
 
         session = next(
             (item for item in self.service.study_sessions() if item.id == session_id),
@@ -499,7 +499,7 @@ class MainWindow(QMainWindow):
                 return self.service.repeat_study_session(session_id, weekdays)
             return []
 
-        dialog = SessionEditDialog(session, save, self)
+        dialog = SessionEditDialog(session, save, self, books=BookPicker(self.service))
         if dialog.exec() == SessionEditDialog.Accepted:
             self.refresh_sessions()
 

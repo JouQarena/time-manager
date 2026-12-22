@@ -1538,6 +1538,130 @@ def test_the_session_editor_is_never_rendered_narrower_than_its_chips(qapp):
     dialog.close()
 
 
+PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<<>>\n%%EOF\n"
+
+
+def _sitting(**overrides):
+    from app.core.study.models import StudySession
+
+    values = dict(
+        date="2026-12-21", start_time="16:00", duration_seconds=3600,
+        subject="منطق", name="منطق · صفحة 1", pdf_path="المنطق.pdf",
+    )
+    values.update(overrides)
+    return StudySession(**values)
+
+
+class FakeBooks:
+    """Stands in for the real picker: no dialog, no library, just the calls."""
+
+    def __init__(self, path: str = "", name: str = "") -> None:
+        self.path = path
+        self.name = name
+        self.asked: list[str] = []
+
+    def current(self, subject: str):
+        return self.path, self.name
+
+    def choose(self, subject: str, parent=None) -> str:
+        self.asked.append(subject)
+        self.path = "/library/logic-book.pdf"
+        self.name = "logic book.pdf"
+        return self.path
+
+
+def test_the_editor_chooses_the_subjects_book_before_a_sitting(qapp):
+    """The book was only choosable at the first sitting's reader prompt.
+
+    He asked to choose it while preparing the plan instead: the row shows the
+    subject's book (or says there is none), and one press asks for a PDF.
+    """
+    from app.i18n import tr
+    from app.ui.qt.session_editor import SessionEditDialog
+
+    books = FakeBooks()
+    dialog = SessionEditDialog(_sitting(), lambda values: [], books=books)
+    try:
+        dialog.show()
+        assert dialog._book_label.text() == tr("study.edit_book")
+        assert dialog.book_note.text() == tr("study.edit_book_note")
+        assert dialog.book_name.text() == tr("study.edit_book_none")
+        assert dialog.book_button.text() == tr("study.edit_book_choose")
+
+        dialog.book_button.click()
+
+        assert books.asked == ["منطق"]           # the subject, not the sitting
+        assert dialog.book_name.text() == "logic book.pdf"
+        assert dialog.book_button.text() == tr("study.edit_book_replace")
+        assert dialog.message.text() == tr("study.edit_book_saved")
+    finally:
+        dialog.close()
+
+
+def test_a_book_chosen_in_the_editor_is_the_book_every_sitting_opens(
+        qapp, service, tmp_path, monkeypatch):
+    """One choice per subject, through the same path the reader's prompt uses."""
+    from app.core.study.progress import resolve_session_file
+    from app.ui.qt.session_editor import BookPicker, SessionEditDialog
+
+    book = tmp_path / "logic book.pdf"
+    book.write_bytes(PDF_BYTES)
+    monkeypatch.setattr(
+        "app.ui.qt.session_editor.QFileDialog.getOpenFileName",
+        lambda *args, **kwargs: (str(book), "PDF (*.pdf)"),
+    )
+    sittings = [s for s in service.study_sessions() if s.subject == "منطق"]
+    assert len(sittings) >= 2, "the demo profile needs two sittings of one subject"
+
+    dialog = SessionEditDialog(sittings[0], lambda values: [], books=BookPicker(service))
+    try:
+        dialog.show()
+        dialog.book_button.click()
+    finally:
+        dialog.close()
+
+    stored = service.db.study_file_info("منطق")
+    assert stored is not None and stored["library_path"]
+    # The copy lives in the library, not at the path he picked.
+    assert str(stored["library_path"]) != str(book)
+    # Every sitting of that subject now opens it - not only the one he edited.
+    for sitting in sittings:
+        assert resolve_session_file(sitting, service.db) == str(stored["resolved_path"])
+
+
+def test_choosing_again_replaces_the_subjects_book(qapp, service, tmp_path, monkeypatch):
+    """A subject that already has a book offers to replace it, and the later
+    choice is what the sittings open."""
+    from app.core.study.progress import resolve_session_file
+    from app.i18n import tr
+    from app.ui.qt.session_editor import BookPicker, SessionEditDialog
+
+    first = tmp_path / "first book.pdf"
+    first.write_bytes(PDF_BYTES)
+    second = tmp_path / "second book.pdf"
+    second.write_bytes(PDF_BYTES + b"\n% second\n")
+    answers = [(str(first), "PDF (*.pdf)"), (str(second), "PDF (*.pdf)")]
+    monkeypatch.setattr(
+        "app.ui.qt.session_editor.QFileDialog.getOpenFileName",
+        lambda *args, **kwargs: answers.pop(0),
+    )
+    sitting = [s for s in service.study_sessions() if s.subject == "منطق"][0]
+    dialog = SessionEditDialog(sitting, lambda values: [], books=BookPicker(service))
+    try:
+        dialog.show()
+        dialog.book_button.click()
+        after_first = str(service.db.study_file_info("منطق")["resolved_path"])
+        # The row shows the book it now has, and offers to replace it.
+        assert dialog.book_button.text() == tr("study.edit_book_replace")
+        assert dialog.book_name.text() != tr("study.edit_book_none")
+        dialog.book_button.click()
+        after_second = str(service.db.study_file_info("منطق")["resolved_path"])
+    finally:
+        dialog.close()
+    assert after_first != after_second
+    assert resolve_session_file(sitting, service.db) == after_second
+
+
 def test_the_website_choice_shows_every_word_of_its_three_chips(qapp):
     """Three chips, three readable labels.
 

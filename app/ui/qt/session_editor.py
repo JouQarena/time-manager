@@ -10,9 +10,12 @@ from __future__ import annotations
 
 from typing import Callable
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
+    QFileDialog,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -35,6 +38,39 @@ from app.i18n import tr
 from app.ui.qt.widgets import SegmentedControl, plain_field
 
 
+class BookPicker:
+    """The subject's book, as the editor shows it and changes it.
+
+    One behaviour with the reader's first-run prompt: choosing here calls the
+    same `service.set_study_file`, so the file is copied into the library and
+    remembered for the subject - a book chosen while planning is exactly the
+    book the sitting opens, page progress and all. Nothing here makes a book
+    required: a sitting whose subject has none still starts.
+    """
+
+    def __init__(self, service) -> None:
+        self._service = service
+
+    def current(self, subject: str) -> tuple[str, str]:
+        """(the stored path, the name to show); both empty when there is none."""
+        db = getattr(self._service, "db", None)
+        info = db.study_file_info(subject) if db is not None and subject else None
+        if not info:
+            return "", ""
+        path = str(info.get("resolved_path") or "")
+        label = str(info.get("label") or "") or (Path(path).name if path else "")
+        return path, label
+
+    def choose(self, subject: str, parent=None) -> str:
+        """Ask for a PDF and remember it for the subject; "" when cancelled."""
+        path, _ = QFileDialog.getOpenFileName(
+            parent, tr("study.title"), str(Path.home()), "PDF (*.pdf)",
+        )
+        if not path:
+            return ""
+        return self._service.set_study_file(subject, path, "")
+
+
 class SessionEditDialog(QDialog):
     """Time, length, name and allowed apps of one imported sitting."""
 
@@ -43,6 +79,7 @@ class SessionEditDialog(QDialog):
         session: StudySession,
         on_save: Callable[[dict], list[str]],
         parent: QWidget | None = None,
+        books: "BookPicker | None" = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("study.edit_title"))
@@ -58,6 +95,36 @@ class SessionEditDialog(QDialog):
 
         self.subject_label = QLabel()
         form.addRow(tr("study.edit_subject"), self.subject_label)
+
+        # The book, chosen while he prepares the plan instead of at the first
+        # sitting, when the prompt used to arrive. It belongs to the subject, so
+        # one choice covers every sitting of that subject - the note under the
+        # row says so rather than letting the row imply it is per sitting.
+        self.books = books
+        self.book_row: QWidget | None = None
+        self.book_name: QLabel | None = None
+        self.book_button: QPushButton | None = None
+        self.book_note: QLabel | None = None
+        self._book_label: QLabel | None = None
+        if books is not None:
+            self.book_row = QWidget()
+            row = QHBoxLayout(self.book_row)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(6)
+            self.book_name = QLabel()
+            self.book_name.setObjectName("CardSub")
+            self.book_name.setWordWrap(True)
+            self.book_button = QPushButton()
+            self.book_button.setObjectName("Ghost")
+            self.book_button.clicked.connect(self._choose_book)
+            row.addWidget(self.book_name, 1)
+            row.addWidget(self.book_button)
+            self._book_label = QLabel()
+            form.addRow(self._book_label, self.book_row)
+            self.book_note = QLabel()
+            self.book_note.setObjectName("Hint")
+            self.book_note.setWordWrap(True)
+            form.addRow("", self.book_note)
 
         # A plain text field, not a clock widget: a QTimeEdit inside an Arabic
         # window draws its segments right to left, so 16:20 came out as 20:16.
@@ -165,6 +232,30 @@ class SessionEditDialog(QDialog):
         # there, against 592 here, so the natural size alone is not a promise.
         self.setMinimumWidth(max(520, self.minimumSizeHint().width()))
 
+    # ------------------------------------------------------------------- book
+    def _refresh_book(self) -> None:
+        """Show the subject's book, and the button that sets or replaces it."""
+        if self.books is None or self.book_name is None or self.book_button is None:
+            return
+        path, name = self.books.current(self._session.subject)
+        self.book_name.setText(name or tr("study.edit_book_none"))
+        self.book_button.setText(
+            tr("study.edit_book_replace") if path else tr("study.edit_book_choose")
+        )
+
+    def _choose_book(self) -> None:
+        if self.books is None:
+            return
+        try:
+            chosen = self.books.choose(self._session.subject, self)
+        except Exception as exc:  # noqa: BLE001 - LibraryError reads as a sentence
+            self.message.setText(str(exc))
+            return
+        if not chosen:
+            return
+        self.message.setText(tr("study.edit_book_saved"))
+        self._refresh_book()
+
     # ------------------------------------------------------------------ words
     def _policy_changed(self) -> None:
         """The list only matters under "Only allowed websites"."""
@@ -181,6 +272,11 @@ class SessionEditDialog(QDialog):
         self.setWindowTitle(tr("study.edit_title"))
         self._domains_label.setText(tr("study.edit_domains"))
         self.domains.setPlaceholderText(tr("study.edit_domains_hint"))
+        if self._book_label is not None:
+            self._book_label.setText(tr("study.edit_book"))
+        if self.book_note is not None:
+            self.book_note.setText(tr("study.edit_book_note"))
+        self._refresh_book()
         self._policy_label.setText(tr("study.edit_websites"))
         self.website_policy.set_labels([
             tr("study.websites_block_all"),

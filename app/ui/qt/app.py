@@ -241,9 +241,11 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
     except Exception:  # noqa: BLE001 - a demo profile with no plan is fine
         sittings = []
     if sittings:
-        from app.ui.qt.session_editor import SessionEditDialog
+        from app.ui.qt.session_editor import BookPicker, SessionEditDialog
 
-        session_dialog = SessionEditDialog(sittings[0], lambda values: [], window)
+        session_dialog = SessionEditDialog(
+            sittings[0], lambda values: [], window, books=BookPicker(service),
+        )
         session_dialog.repeat.setCurrentIndex(1)  # weekly: the chips are visible
         session_dialog.show()
         app.processEvents()
@@ -344,9 +346,11 @@ def render_screenshots(out_dir: str | Path, service: AgentService | None = None,
         settings_ar.close()
 
         if sittings:
-            from app.ui.qt.session_editor import SessionEditDialog
+            from app.ui.qt.session_editor import BookPicker, SessionEditDialog
 
-            session_ar = SessionEditDialog(sittings[0], lambda values: [], window)
+            session_ar = SessionEditDialog(
+                sittings[0], lambda values: [], window, books=BookPicker(service),
+            )
             session_ar.repeat.setCurrentIndex(1)
             session_ar.show()
             app.processEvents()
